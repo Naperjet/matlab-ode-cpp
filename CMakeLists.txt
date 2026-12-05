@@ -11,3 +11,4 @@ add_subdirectory(lin-alg)
 add_subdirectory(ode-solvers)
 
 enable_testing()
+add_subdirectory(tests)
