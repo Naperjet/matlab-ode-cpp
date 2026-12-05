@@ -4,19 +4,31 @@
 
 namespace
 {
-	const std::vector<std::vector<double>> BDF_Alpha =
+	std::vector<double> bdf_gamma_coeffs(const std::vector<double>& x)
 	{
-		{1.0},
-		{4.0 / 3.0, -1.0 / 3.0},
-		{18.0 / 11.0, -9.0 / 11.0, 2.0 / 11.0},
-		{48.0 / 25.0, -36.0 / 25.0, 16.0 / 25.0, -3.0 / 25.0},
-		{300.0 / 137.0, -300.0 / 137.0, 200.0 / 137.0, -75.0 / 137.0, 12.0 / 137.0}
-	};
+		size_t k = x.size();
+		std::vector<double> gamma(k, 0.0);
 
-	const std::vector<double> BDF_Beta =
-	{
-		1.0, 2.0 / 3.0, 6.0 / 11.0, 12.0 / 25.0, 60.0 / 137.0
-	};
+		for (size_t j = 1; j < k; ++j)
+		{
+			gamma[0] += 1.0 / (x[0] - x[j]);
+		}
+
+		for (size_t i = 1; i < k; ++i)
+		{
+			double prod = 1.0;
+			for (size_t j = 1; j < k; ++j)
+			{
+				if (j != i)
+				{
+					prod *= (x[0] - x[j]) / (x[i] - x[j]);
+				}
+			}
+			gamma[i] = prod / (x[i] - x[0]);
+		}
+
+		return gamma;
+	}
 
 	double estimate_initial_step(double t0, double tf, const vec& y0, const vec& f0, double reltol, double abstol)
 	{
@@ -182,6 +194,10 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 
 	RHS_Fcn f_wrap = [&](double t_in, const vec& y_in) -> vec
 		{
+			if (Options.Stats)
+			{
+				res.stats.nfevals++;
+			}
 			return vec(F(t_in, y_in.data));
 		};
 
@@ -196,6 +212,17 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 	{
 		vec f0 = f_wrap(t, y);
 		h = estimate_initial_step(t0, tf, y, f0, Options.Rel_Tol, Options.Abs_Tol);
+
+		double h_first = std::numeric_limits<double>::max();
+		for (size_t i = 0; i < n_eq; ++i)
+		{
+			double sc = std::max(Options.Abs_Tol, Options.Rel_Tol * std::abs(y[i]));
+			if (std::abs(f0[i]) > 0.0)
+			{
+				h_first = std::min(h_first, 0.5 * sc / std::abs(f0[i]));
+			}
+		}
+		h = std::min(h, h_first);
 	}
 	h = direction * std::abs(h);
 
@@ -231,6 +258,10 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 		bool step_accepted = false;
 		vec y_next = y;
 
+		size_t corr_avail = std::min(current_order, history.size());
+		vec history_sum(n_eq, 0.0);
+		double h_beta = h;
+
 		while (!step_accepted)
 		{
 			if (std::abs(h) < h_min)
@@ -246,15 +277,32 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 				requires_matrix_factorization = true;
 			}
 
+			{
+				std::vector<double> nodes(1 + corr_avail);
+				nodes[0] = t + h;
+				for (size_t i = 0; i < corr_avail; ++i)
+				{
+					nodes[i + 1] = time_history[i];
+				}
+
+				std::vector<double> gamma = bdf_gamma_coeffs(nodes);
+				h_beta = 1.0 / gamma[0];
+
+				history_sum = vec(n_eq, 0.0);
+				for (size_t i = 0; i < corr_avail; ++i)
+				{
+					history_sum += history[i] * (-gamma[i + 1] * h_beta);
+				}
+			}
+
 			if (requires_matrix_factorization)
 			{
-				double beta = BDF_Beta[current_order - 1];
 				A = identity(n_eq);
 				for (size_t c = 0; c < n_eq; c++)
 				{
 					for (size_t r = 0; r < n_eq; r++)
 					{
-						A(r, c) = A(r, c) - h * beta * J(r, c);
+						A(r, c) = A(r, c) - h_beta * J(r, c);
 					}
 				}
 
@@ -266,6 +314,10 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 				catch (...)
 				{
 					h *= 0.2;
+					if (Options.Stats)
+					{
+						res.stats.nfailed++;
+					}
 					requires_jacobian_update = true;
 					requires_matrix_factorization = true;
 					continue;
@@ -273,10 +325,6 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 
 				requires_matrix_factorization = false;
 			}
-
-			const auto& alphas = BDF_Alpha[current_order - 1];
-
-			size_t corr_avail = std::min(current_order, history.size());
 
 			size_t pred_avail = std::min(current_order + 1, history.size());
 
@@ -293,13 +341,6 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 			bool newton_converged = false;
 			vec delta(n_eq);
 
-			vec history_sum(n_eq, 0.0);
-			for (size_t i = 0; i < corr_avail; ++i)
-			{
-				history_sum += (history[i] * alphas[i]);
-			}
-
-			double h_beta = h * BDF_Beta[current_order - 1];
 			vec G(n_eq);
 
 			for (int iter = 0; iter < max_newton_iter; iter++)
@@ -332,6 +373,10 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 			if (!newton_converged)
 			{
 				h *= 0.5;
+				if (Options.Stats)
+				{
+					res.stats.nfailed++;
+				}
 				requires_jacobian_update = true;
 				requires_matrix_factorization = true;
 
@@ -347,6 +392,11 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 
 			if (error_norm <= 1.0)
 			{
+				if (Options.Stats)
+				{
+					res.stats.nsteps++;
+				}
+
 				size_t order_used = current_order;
 
 				t += h;
@@ -361,6 +411,78 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 				{
 					history.pop_back();
 					time_history.pop_back();
+				}
+
+				if (Options.Events)
+				{
+					double t_prev = time_history[1];
+					vec y_prev = history[1];
+
+					auto ev_prev = (*Options.Events)(t_prev, y_prev.data);
+					auto ev_next = (*Options.Events)(t, y.data);
+
+					for (size_t ev_idx = 0; ev_idx < ev_prev.value.size(); ++ev_idx)
+					{
+						double v0 = ev_prev.value[ev_idx];
+						double v1 = ev_next.value[ev_idx];
+
+						bool crossed = false;
+						if (v0 * v1 < 0.0)
+						{
+							int ev_dir = (ev_idx < ev_prev.direction.size()) ? ev_prev.direction[ev_idx] : 0;
+							crossed = (ev_dir == 0) || (ev_dir > 0 && v1 > v0) || (ev_dir < 0 && v1 < v0);
+						}
+
+						if (crossed)
+						{
+							ODE_Res window;
+							size_t w = std::min<size_t>(4, res.Time.size());
+							window.Time.assign(res.Time.end() - w, res.Time.end());
+							window.Result.assign(res.Result.end() - w, res.Result.end());
+							if (direction < 0.0)
+							{
+								std::reverse(window.Time.begin(), window.Time.end());
+								std::reverse(window.Result.begin(), window.Result.end());
+							}
+
+							double s_lo = 0.0, s_hi = 1.0;
+							double v_lo = v0, v_hi = v1;
+
+							for (int b = 0; b < 40; ++b)
+							{
+								double s_mid = 0.5 * (s_lo + s_hi);
+								double t_mid = t_prev + s_mid * (t - t_prev);
+								vec y_mid = deval(t_mid, window);
+								auto ev_mid = (*Options.Events)(t_mid, y_mid.data);
+								double v_mid = ev_mid.value[ev_idx];
+
+								if (v_lo * v_mid <= 0.0)
+								{
+									s_hi = s_mid;
+									v_hi = v_mid;
+								}
+								else
+								{
+									s_lo = s_mid;
+									v_lo = v_mid;
+								}
+							}
+
+							double s_ev = 0.5 * (s_lo + s_hi);
+							double t_ev = t_prev + s_ev * (t - t_prev);
+							vec y_ev = deval(t_ev, window);
+
+							res.Te.push_back(t_ev);
+							res.Ye.push_back(y_ev.data);
+							res.Ie.push_back(static_cast<int>(ev_idx) + 1);
+
+							bool terminal = (ev_idx < ev_prev.isterminal.size()) ? ev_prev.isterminal[ev_idx] : false;
+							if (terminal)
+							{
+								return res;
+							}
+						}
+					}
 				}
 
 				if (current_order < max_order && history.size() >= current_order + 2 && error_norm < 0.5)
@@ -382,6 +504,11 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 
 			else
 			{
+				if (Options.Stats)
+				{
+					res.stats.nfailed++;
+				}
+
 				double scale = 0.9 * std::pow(1.0 / error_norm, 1.0 / (current_order + 1));
 				scale = std::max(scale, 0.1);
 				h *= scale;
@@ -404,18 +531,65 @@ ODE_Res ode15s(const ODE_Func& F, const std::vector<double>& tspan, const std::v
 
 	if (tspan.size() <= 2)
 	{
+		if (Options.Refine > 1 && raw_res.Time.size() > 1)
+		{
+			ODE_Res refined;
+			refined.Time.reserve((raw_res.Time.size() - 1) * Options.Refine + 1);
+			refined.Result.reserve(refined.Time.capacity());
+			refined.Time.push_back(raw_res.Time.front());
+			refined.Result.push_back(raw_res.Result.front());
+
+			for (size_t i = 1; i < raw_res.Time.size(); ++i)
+			{
+				double t_prev = raw_res.Time[i - 1];
+				double t_curr = raw_res.Time[i];
+				for (int j = 1; j < Options.Refine; ++j)
+				{
+					double t_interp = t_prev + (t_curr - t_prev) * (static_cast<double>(j) / static_cast<double>(Options.Refine));
+					vec interp = deval(t_interp, raw_res);
+					refined.Time.push_back(t_interp);
+					refined.Result.push_back(interp.data);
+				}
+				refined.Time.push_back(t_curr);
+				refined.Result.push_back(raw_res.Result[i]);
+			}
+
+			refined.Te = raw_res.Te;
+			refined.Ye = raw_res.Ye;
+			refined.Ie = raw_res.Ie;
+			refined.stats = raw_res.stats;
+			return refined;
+		}
+
 		return raw_res;
 	}
 
 	ODE_Res dense_res;
-	dense_res.Time = tspan;
+	dense_res.Time.reserve(tspan.size());
 	dense_res.Result.reserve(tspan.size());
+
+	const bool forward = (tspan.back() >= tspan.front());
 
 	for (double target_time : tspan)
 	{
+		if (forward && target_time > raw_res.Time.back() + 1e-12)
+		{
+			break;
+		}
+		if (!forward && target_time < raw_res.Time.back() - 1e-12)
+		{
+			break;
+		}
+
 		vec interp = deval(target_time, raw_res);
+		dense_res.Time.push_back(target_time);
 		dense_res.Result.push_back(interp.data);
 	}
+
+	dense_res.Te = raw_res.Te;
+	dense_res.Ye = raw_res.Ye;
+	dense_res.Ie = raw_res.Ie;
+	dense_res.stats = raw_res.stats;
 
 	return dense_res;
 }
