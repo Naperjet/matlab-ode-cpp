@@ -34,9 +34,10 @@ flowchart LR
 
 Differences in step size, error control, and integration order can produce
 meaningfully different trajectories for the same system — particularly for
-fast or marginally stable dynamics. This library provides faithful C++
-equivalents of MATLAB's ODE suite, so **the same integration behavior carries
-through from MATLAB simulation to C++ deployment**.
+fast or marginally stable dynamics. This library provides C++ implementations
+of the same methods MATLAB's suite uses, with the same options, so **the same
+integration scheme — not a silent substitute — carries through from MATLAB
+simulation to C++ deployment**.
 
 ---
 
