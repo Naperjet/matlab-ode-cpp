@@ -1,0 +1,79 @@
+lang,library,method,problem,run,time_s,avg_rss_kb,peak_rss_kb
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P1_decay,1,0.020511,76400.9,76412.0
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P1_decay,2,0.020134,76540.0,76540.0
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P1_decay,3,0.015086,76544.0,76544.0
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P1_decay,4,0.015078,76544.0,76544.0
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P1_decay,5,0.015241,76544.0,76544.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P1_decay,1,0.003985,76548.0,76548.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P1_decay,2,0.003420,76556.0,76556.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P1_decay,3,0.003485,76556.0,76556.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P1_decay,4,0.007085,76556.0,76556.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P1_decay,5,0.008798,76556.0,76556.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P1_decay,1,0.001975,76556.0,76556.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P1_decay,2,0.004079,76556.0,76556.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P1_decay,3,0.003349,76556.0,76556.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P1_decay,4,0.001805,76556.0,76556.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P1_decay,5,0.002886,76556.0,76556.0
+python,scipy,SciPy LSODA (Adams/BDF),P1_decay,1,0.000726,76564.0,76564.0
+python,scipy,SciPy LSODA (Adams/BDF),P1_decay,2,0.000711,76568.0,76568.0
+python,scipy,SciPy LSODA (Adams/BDF),P1_decay,3,0.000720,76568.0,76568.0
+python,scipy,SciPy LSODA (Adams/BDF),P1_decay,4,0.000748,76568.0,76568.0
+python,scipy,SciPy LSODA (Adams/BDF),P1_decay,5,0.000705,76568.0,76568.0
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P2_oscillator,1,0.481341,77989.8,78000.0
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P2_oscillator,2,0.348855,78162.6,78264.0
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P2_oscillator,3,0.273243,78273.8,78280.0
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P2_oscillator,4,0.278070,78290.0,78292.0
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P2_oscillator,5,0.279101,78292.0,78292.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P2_oscillator,1,0.050615,78304.0,78304.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P2_oscillator,2,0.071444,78304.0,78304.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P2_oscillator,3,0.057499,78304.0,78304.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P2_oscillator,4,0.057000,78304.0,78304.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P2_oscillator,5,0.050978,78304.0,78304.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P2_oscillator,1,0.014719,78308.2,78312.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P2_oscillator,2,0.014782,78312.0,78312.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P2_oscillator,3,0.015016,78312.0,78312.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P2_oscillator,4,0.024685,78312.0,78312.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P2_oscillator,5,0.014742,78312.0,78312.0
+python,scipy,SciPy LSODA (Adams/BDF),P2_oscillator,1,0.008749,78312.0,78312.0
+python,scipy,SciPy LSODA (Adams/BDF),P2_oscillator,2,0.009326,78312.0,78312.0
+python,scipy,SciPy LSODA (Adams/BDF),P2_oscillator,3,0.009114,78312.0,78312.0
+python,scipy,SciPy LSODA (Adams/BDF),P2_oscillator,4,0.008554,78312.0,78312.0
+python,scipy,SciPy LSODA (Adams/BDF),P2_oscillator,5,0.008582,78312.0,78312.0
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P3_predator_prey,1,0.108151,78312.0,78312.0
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P3_predator_prey,2,0.109445,78312.0,78312.0
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P3_predator_prey,3,0.114121,78312.0,78312.0
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P3_predator_prey,4,0.108609,78312.0,78312.0
+python,scipy,SciPy RK23 (Bogacki-Shampine 3(2)),P3_predator_prey,5,0.131761,78312.0,78312.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P3_predator_prey,1,0.029536,78312.0,78312.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P3_predator_prey,2,0.026691,78312.0,78312.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P3_predator_prey,3,0.031646,78312.0,78312.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P3_predator_prey,4,0.025955,78312.0,78312.0
+python,scipy,SciPy RK45 (Dormand-Prince 5(4)),P3_predator_prey,5,0.021554,78312.0,78312.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P3_predator_prey,1,0.014430,78312.0,78312.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P3_predator_prey,2,0.017671,78316.0,78316.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P3_predator_prey,3,0.016510,78316.0,78316.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P3_predator_prey,4,0.027857,78316.0,78316.0
+python,scipy,SciPy DOP853 (Dormand-Prince 8(5-3)),P3_predator_prey,5,0.014931,78316.0,78316.0
+python,scipy,SciPy LSODA (Adams/BDF),P3_predator_prey,1,0.004406,78316.0,78316.0
+python,scipy,SciPy LSODA (Adams/BDF),P3_predator_prey,2,0.004600,78316.0,78316.0
+python,scipy,SciPy LSODA (Adams/BDF),P3_predator_prey,3,0.004363,78316.0,78316.0
+python,scipy,SciPy LSODA (Adams/BDF),P3_predator_prey,4,0.004475,78316.0,78316.0
+python,scipy,SciPy LSODA (Adams/BDF),P3_predator_prey,5,0.004717,78320.0,78320.0
+python,scipy,SciPy Radau (Radau IIA 5th order),P4_vanderpol_mu1000,1,0.202602,79355.8,79356.0
+python,scipy,SciPy Radau (Radau IIA 5th order),P4_vanderpol_mu1000,2,0.221565,79356.0,79356.0
+python,scipy,SciPy Radau (Radau IIA 5th order),P4_vanderpol_mu1000,3,0.238466,79356.0,79356.0
+python,scipy,SciPy BDF,P4_vanderpol_mu1000,1,0.176640,79548.0,79548.0
+python,scipy,SciPy BDF,P4_vanderpol_mu1000,2,0.230659,79548.0,79548.0
+python,scipy,SciPy BDF,P4_vanderpol_mu1000,3,0.240194,79548.0,79548.0
+python,scipy,SciPy LSODA (Adams/BDF),P4_vanderpol_mu1000,1,0.007567,79548.0,79548.0
+python,scipy,SciPy LSODA (Adams/BDF),P4_vanderpol_mu1000,2,0.007903,79548.0,79548.0
+python,scipy,SciPy LSODA (Adams/BDF),P4_vanderpol_mu1000,3,0.007727,79548.0,79548.0
+python,scipy,SciPy Radau (Radau IIA 5th order),P5_robertson,1,0.037720,79549.3,79552.0
+python,scipy,SciPy Radau (Radau IIA 5th order),P5_robertson,2,0.044305,79552.0,79552.0
+python,scipy,SciPy Radau (Radau IIA 5th order),P5_robertson,3,0.048088,79552.0,79552.0
+python,scipy,SciPy BDF,P5_robertson,1,0.036761,79552.5,79556.0
+python,scipy,SciPy BDF,P5_robertson,2,0.045057,79556.0,79556.0
+python,scipy,SciPy BDF,P5_robertson,3,0.031383,79556.0,79556.0
+python,scipy,SciPy LSODA (Adams/BDF),P5_robertson,1,0.001655,79556.0,79556.0
+python,scipy,SciPy LSODA (Adams/BDF),P5_robertson,2,0.001638,79556.0,79556.0
+python,scipy,SciPy LSODA (Adams/BDF),P5_robertson,3,0.001797,79556.0,79556.0
