@@ -12,8 +12,8 @@ FetchContent_MakeAvailable(googletest)
 
 add_executable(matlab_ode_cpp_tests
     test_linear_algebra.cpp
-    test_solvers_accuracy.cpp
-    test_solvers_features.cpp
+    test_solver_accuracy.cpp
+    test_solver_features.cpp
     test_regressions.cpp
 )
 
