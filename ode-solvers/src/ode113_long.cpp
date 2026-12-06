@@ -1,58 +1,105 @@
 #include "ode-suite.hpp"
 #include <string>
+#include <deque>
 
 namespace
 {
-	constexpr long double G[15] =
+	std::vector<long double> hermite_interp(long double s, long double h, const std::vector<long double>& y, const std::vector<long double>& f, const std::vector<long double>& y_next, const std::vector<long double>& f_next)
 	{
-		1.0L,
-		1.0L / 2.0L,
-		5.0L / 12.0L,
-		3.0L / 8.0L,
-		251.0L / 720.0L,
-		95.0L / 288.0L,
-		19087.0L / 60480.0L,
-		5257.0L / 17280.0L,
-		1070017.0L / 3628800.0L,
-		25713.0L / 89600.0L,
-		26842253.0L / 95800320.0L,
-		4777223.0L / 17418240.0L,
-		703604254357.0L / 2615348736000.0L,
-		106364763817.0L / 402361344000.0L,
-		1166309819657.0L / 4483454976000.0L
-	};
+		const long double s2 = s * s;
+		const long double s3 = s2 * s;
+		const long double h00 = 2.0L * s3 - 3.0L * s2 + 1.0L;
+		const long double h10 = s3 - 2.0L * s2 + s;
+		const long double h01 = -2.0L * s3 + 3.0L * s2;
+		const long double h11 = s3 - s2;
 
-	std::vector<long double> hermite_dense(long double s, long double h, const std::vector<long double>& y0, const std::vector<long double>& f0, const std::vector<long double>& y1, const std::vector<long double>& f1)
-	{
-		long double s2 = s * s;
-		long double s3 = s2 * s;
-		long double h00 = 2.0L * s3 - 3.0L * s2 + 1.0L;
-		long double h10 = s3 - 2.0L * s2 + s;
-		long double h01 = -2.0L * s3 + 3.0L * s2;
-		long double h11 = s3 - s2;
-
-		size_t n = y0.size();
+		size_t n = y.size();
 		std::vector<long double> interp(n);
 		for (size_t i = 0; i < n; ++i)
-			interp[i] = h00 * y0[i] + h01 * y1[i] + h * (h10 * f0[i] + h11 * f1[i]);
+		{
+			interp[i] = h00 * y[i] + h01 * y_next[i] + h * (h10 * f[i] + h11 * f_next[i]);
+		}
+
 		return interp;
 	}
 
-	long double estimate_initial_step(long double t0, long double tf, const std::vector<long double>& y0, const std::vector<long double>& f0, long double RelTol, long double AbsTol)
+	constexpr long double GL_X[7] =
 	{
-		size_t n = y0.size();
-		long double ny = 0.0L;
-		long double nf = 0.0L;
+		0.025446043828620738L,
+		0.129234407200302781L,
+		0.297077424311301417L,
+		0.500000000000000000L,
+		0.702922575688698583L,
+		0.870765592799697219L,
+		0.974553956171379262L
+	};
+
+	constexpr long double GL_W[7] =
+	{
+		0.064742483084434847L,
+		0.139852695744638333L,
+		0.190915025252559462L,
+		0.208979591836734694L,
+		0.190915025252559462L,
+		0.139852695744638333L,
+		0.064742483084434847L
+	};
+
+	void lagrange_basis_integrals(const std::vector<long double>& nodes, std::vector<long double>& out)
+	{
+		size_t k = nodes.size();
+		out.assign(k, 0.0L);
+
+		for (int q = 0; q < 7; ++q)
+		{
+			long double s = GL_X[q];
+			for (size_t j = 0; j < k; ++j)
+			{
+				long double L = 1.0L;
+				for (size_t i = 0; i < k; ++i)
+				{
+					if (i != j)
+					{
+						L *= (s - nodes[i]) / (nodes[j] - nodes[i]);
+					}
+				}
+				out[j] += GL_W[q] * L;
+			}
+		}
+	}
+
+	void lagrange_basis_at_one(const std::vector<long double>& nodes, std::vector<long double>& out)
+	{
+		size_t k = nodes.size();
+		out.assign(k, 0.0L);
+
+		for (size_t j = 0; j < k; ++j)
+		{
+			long double L = 1.0L;
+			for (size_t i = 0; i < k; ++i)
+			{
+				if (i != j)
+				{
+					L *= (1.0L - nodes[i]) / (nodes[j] - nodes[i]);
+				}
+			}
+			out[j] = L;
+		}
+	}
+
+	long double wrms_norm(const std::vector<long double>& v, const std::vector<long double>& y_a, const std::vector<long double>& y_b, long double abstol, long double reltol)
+	{
+		size_t n = v.size();
+		long double sum = 0.0L;
 
 		for (size_t i = 0; i < n; ++i)
 		{
-			long double sc = std::max(AbsTol, RelTol * std::abs(y0[i]));
-			ny = std::max(ny, std::abs(y0[i]) / sc);
-			nf = std::max(nf, std::abs(f0[i]) / sc);
+			long double sc = abstol + reltol * std::max(std::abs(y_a[i]), std::abs(y_b[i]));
+			long double vi = v[i] / sc;
+			sum += vi * vi;
 		}
 
-		long double h0 = (ny < 1e-5L || nf < 1e-5L) ? 1e-6L : 0.01L * (ny / nf);
-		return std::min(h0, std::abs(tf - t0));
+		return std::sqrt(sum / n);
 	}
 }
 
@@ -60,16 +107,17 @@ ODE_Res_Long ode113_long(const ODE_Func_Long& F, const std::vector<long double>&
 {
 	if (tspan.size() < 2)
 	{
-		throw std::invalid_argument("ode113(long ver): tspan must contain at least two points.");
+		throw std::invalid_argument("ode113(long ver): tspan must contain at least two points");
 	}
 
-	bool increasing = (tspan[1] >= tspan[0]);
+	bool increasing = (tspan[1] > tspan[0]);
 	for (size_t i = 1; i < tspan.size(); ++i)
 	{
 		if (increasing && tspan[i] < tspan[i - 1])
 		{
 			throw std::invalid_argument("ode113(long ver): tspan must be strictly increasing");
 		}
+
 		if (!increasing && tspan[i] > tspan[i - 1])
 		{
 			throw std::invalid_argument("ode113(long ver): tspan must be strictly decreasing");
@@ -80,10 +128,10 @@ ODE_Res_Long ode113_long(const ODE_Func_Long& F, const std::vector<long double>&
 	const bool return_specific_points = (tspan.size() > 2);
 	const long double t0 = tspan.front();
 	const long double tf = tspan.back();
-	long double t = t0;
 
+	long double t = t0;
 	std::vector<long double> y = Init_Value;
-	size_t n = y.size();
+	const size_t n = y.size();
 
 	if (n == 0)
 	{
@@ -93,49 +141,93 @@ ODE_Res_Long ode113_long(const ODE_Func_Long& F, const std::vector<long double>&
 	res.Time.push_back(t);
 	res.Result.push_back(y);
 
-	long double dir = (tf >= t0) ? 1.0L : -1.0L;
+	long double dir = (tf > t0) ? 1.0L : -1.0L;
 
 	long double h;
+	std::vector<long double> f0;
 	if (Options.Init_Step > 0.0L)
 	{
 		h = Options.Init_Step;
-	}
-	else
-	{
-		auto f0 = F(t, y);
+		f0 = F(t, y);
 		if (Options.Stats)
 		{
 			res.stats.nfevals++;
 		}
-		h = estimate_initial_step(t0, tf, y, f0, Options.Rel_Tol, Options.Abs_Tol);
+	}
+	else
+	{
+		f0 = F(t, y);
+		if (Options.Stats)
+		{
+			res.stats.nfevals++;
+		}
+
+		long double d0 = 0.0L, d1 = 0.0L;
+		for (size_t i = 0; i < n; ++i)
+		{
+			long double sc = std::max(Options.Abs_Tol, Options.Rel_Tol * std::abs(y[i]));
+			d0 = std::max(d0, std::abs(y[i]) / sc);
+			d1 = std::max(d1, std::abs(f0[i]) / sc);
+		}
+
+		long double h0 = (d0 < 1e-5L || d1 < 1e-5L) ? 1e-6L : 0.01L * d0 / d1;
+		h0 = std::min(h0, std::abs(tf - t0));
+
+		std::vector<long double> y1(n);
+		for (size_t i = 0; i < n; ++i)
+		{
+			y1[i] = y[i] + h0 * f0[i];
+		}
+		auto f1 = F(t + h0, y1);
+		if (Options.Stats)
+		{
+			res.stats.nfevals++;
+		}
+
+		long double d2 = 0.0L;
+		for (size_t i = 0; i < n; ++i)
+		{
+			long double sc = std::max(Options.Abs_Tol, Options.Rel_Tol * std::abs(y[i]));
+			d2 = std::max(d2, std::abs(f1[i] - f0[i]) / (sc * h0));
+		}
+
+		long double h1;
+		if (d1 <= 1e-15L && d2 <= 1e-15L)
+		{
+			h1 = std::max(1e-6L, h0 * 1e-3L);
+		}
+		else
+		{
+			h1 = std::pow(0.01L / std::max(d1, d2), 1.0L / 2.0L);
+		}
+
+		h = std::min({ 100.0L * h0, h1, std::abs(tf - t0) });
 	}
 
 	h = dir * std::abs(h);
 
 	long double h_max = (Options.Max_Step > 0.0L) ? Options.Max_Step : std::abs(tf - t0) / 10.0L;
 	h_max = std::abs(h_max);
+
 	const long double eps = std::numeric_limits<long double>::epsilon();
+	const long double h_min = 16.0L * eps * std::max({ std::abs(t0), std::abs(tf), 1.0L });
 	const size_t max_iter = 1'000'000;
-
 	const int max_order = 13;
+	const int max_corrector_iters = 3;
 
-	std::vector<std::vector<long double>> phi(max_order + 2, std::vector<long double>(n, 0.0L));
-
-	std::vector<long double> f_now = F(t, y);
-	if (Options.Stats)
-	{
-		res.stats.nfevals++;
-	}
-	phi[0] = f_now;
+	std::deque<std::vector<long double>> f_hist;
+	std::deque<long double> t_hist;
+	f_hist.push_front(f0);
+	t_hist.push_front(t);
 
 	int order = 1;
-	long double h_old = h;
 	size_t tspan_idx = 1;
 	size_t iter = 0;
+	bool done = false;
 
-	bool completed = false;
+	std::vector<long double> y_ab(n), y_base(n), y_work(n), y_prev_work(n), e_vec(n), diff(n);
 
-	while (!completed)
+	while (!done)
 	{
 		if (++iter > max_iter)
 		{
@@ -145,24 +237,45 @@ ODE_Res_Long ode113_long(const ODE_Func_Long& F, const std::vector<long double>&
 		if ((dir > 0.0L && t + h > tf) || (dir < 0.0L && t + h < tf))
 		{
 			h = tf - t;
-			completed = true;
+			done = true;
 		}
 
-		long double h_ratio = std::abs(h / h_old);
-		if ((h_ratio < 0.5L || h_ratio > 2.0L) && order > 1)
+		if (std::abs(h) < h_min)
 		{
-			order = 1;
-			phi[0] = f_now;
-			for (int j = 1; j <= max_order + 1; ++j)
-				std::fill(phi[j].begin(), phi[j].end(), 0.0L);
+			throw std::runtime_error("ode113(long ver): step size below minimum.");
 		}
 
-		std::vector<long double> y_pred = y;
+		std::vector<long double> ab_nodes(order);
 		for (int j = 0; j < order; ++j)
 		{
+			ab_nodes[j] = (t_hist[j] - t) / h;
+		}
+
+		std::vector<long double> am_nodes(order + 1);
+		am_nodes[0] = 1.0L;
+		for (int j = 0; j < order; ++j)
+		{
+			am_nodes[j + 1] = (t_hist[j] - t) / h;
+		}
+
+		std::vector<long double> ab_int, am_int, ab_extrap;
+		lagrange_basis_integrals(ab_nodes, ab_int);
+		lagrange_basis_integrals(am_nodes, am_int);
+		lagrange_basis_at_one(ab_nodes, ab_extrap);
+
+		for (size_t i = 0; i < n; ++i)
+		{
+			y_ab[i] = y[i];
+			y_base[i] = y[i];
+		}
+		for (int j = 0; j < order; ++j)
+		{
+			long double a_j = h * ab_int[j];
+			long double c_j = h * am_int[j + 1];
 			for (size_t i = 0; i < n; ++i)
 			{
-				y_pred[i] += h * G[j] * phi[j][i];
+				y_ab[i] += a_j * f_hist[j][i];
+				y_base[i] += c_j * f_hist[j][i];
 			}
 		}
 
@@ -172,61 +285,73 @@ ODE_Res_Long ode113_long(const ODE_Func_Long& F, const std::vector<long double>&
 			{
 				if (idx >= 0 && idx < static_cast<int>(n))
 				{
-					y_pred[idx] = std::max(y_pred[idx], 0.0L);
+					y_ab[idx] = std::max(y_ab[idx], 0.0L);
 				}
 			}
 		}
 
-		std::vector<long double> f_pred = F(t + h, y_pred);
-		if (Options.Stats) 
+		long double gamma_h = h * am_int[0];
+
+		for (size_t i = 0; i < n; ++i)
 		{
-			res.stats.nfevals++;
+			long double f_ext_i = 0.0L;
+			for (int j = 0; j < order; ++j)
+			{
+				f_ext_i += ab_extrap[j] * f_hist[j][i];
+			}
+			y_work[i] = y_base[i] + gamma_h * f_ext_i;
 		}
 
-		std::vector<std::vector<long double>> d(max_order + 2, std::vector<long double>(n));
-		d[0] = f_pred;
-		for (int j = 1; j <= order + 1; ++j)
+		bool converged = false;
+		long double correction_wrms = 0.0L;
+
+		for (int it = 0; it < max_corrector_iters; ++it)
 		{
+			std::vector<long double> f_m = F(t + h, y_work);
+			if (Options.Stats)
+			{
+				res.stats.nfevals++;
+			}
+
+			y_prev_work = y_work;
 			for (size_t i = 0; i < n; ++i)
 			{
-				d[j][i] = d[j - 1][i] - phi[j - 1][i];
-			}
-		}
+				y_work[i] = y_base[i] + gamma_h * f_m[i];
 
-		std::vector<long double> y_corr = y_pred;
-		for (size_t i = 0; i < n; ++i)
-		{
-			y_corr[i] += h * G[order] * d[order][i];
-		}
-
-		if (!Options.NonNegative.empty())
-		{
-			for (int idx : Options.NonNegative)
-			{
-				if (idx >= 0 && idx < static_cast<int>(n))
+				if (!std::isfinite(y_work[i]))
 				{
-					y_corr[idx] = std::max(y_corr[idx], 0.0L);
+					throw std::runtime_error("ode113(long ver): non-finite solution at t = " + std::to_string(static_cast<double>(t + h)));
 				}
+
+				diff[i] = y_work[i] - y_prev_work[i];
+			}
+
+			correction_wrms = wrms_norm(diff, y_work, y_work, Options.Abs_Tol, Options.Rel_Tol);
+			if (correction_wrms < 0.1L)
+			{
+				converged = true;
+				break;
 			}
 		}
 
-		std::vector<long double> err_vec(n);
-		for (size_t i = 0; i < n; ++i)
-			err_vec[i] = h * G[order + 1] * d[order + 1][i];
+		if (!converged)
+		{
+			if (Options.Stats)
+			{
+				res.stats.nfailed++;
+			}
+			h *= 0.5L;
+			order = std::max(1, order - 1);
+			continue;
+		}
 
-		long double err = 0.0L;
 		for (size_t i = 0; i < n; ++i)
 		{
-			if (!std::isfinite(y_corr[i]))
-			{
-				throw std::runtime_error("ode113(long ver): non-finite solution at t = " + std::to_string(static_cast<double>(t + h)));
-			}
-
-			long double tol = std::max(Options.Abs_Tol, Options.Rel_Tol * std::max(std::abs(y[i]), std::abs(y_corr[i])));
-			err = std::max(err, std::abs(err_vec[i]) / tol);
+			e_vec[i] = y_work[i] - y_ab[i];
 		}
+		long double err = wrms_norm(e_vec, y, y_work, Options.Abs_Tol, Options.Rel_Tol);
 
-		if (err <= 1.0L || std::abs(h) <= 16.0L * eps * std::abs(t))
+		if (err <= 1.0L)
 		{
 			if (Options.Stats)
 			{
@@ -234,26 +359,42 @@ ODE_Res_Long ode113_long(const ODE_Func_Long& F, const std::vector<long double>&
 			}
 
 			std::vector<long double> y_prev = y;
-			std::vector<long double> f_prev = f_now;
+			std::vector<long double> f_prev = f_hist[0];
 
-			f_now = F(t + h, y_corr);
+			t += h;
+			y = y_work;
+			std::vector<long double> f_now = F(t, y);
 			if (Options.Stats)
 			{
 				res.stats.nfevals++;
 			}
 
-			t += h;
-			y = y_corr;
-
-			std::vector<std::vector<long double>> phi_old = phi;
-			phi[0] = f_now;
-
-			for (int j = 1; j <= max_order + 1; ++j)
+			if (!Options.NonNegative.empty())
 			{
-				for (size_t i = 0; i < n; ++i)
+				std::vector<long double> y_before_clamp = y;
+				for (int idx : Options.NonNegative)
 				{
-					phi[j][i] = phi[j - 1][i] - phi_old[j - 1][i];
+					if (idx >= 0 && idx < static_cast<int>(n) && y[idx] < 0.0L)
+					{
+						y[idx] = 0.0L;
+					}
 				}
+				if (y != y_before_clamp)
+				{
+					f_now = F(t, y);
+					if (Options.Stats)
+					{
+						res.stats.nfevals++;
+					}
+				}
+			}
+
+			f_hist.push_front(f_now);
+			t_hist.push_front(t);
+			if (f_hist.size() > static_cast<size_t>(max_order) + 1)
+			{
+				f_hist.pop_back();
+				t_hist.pop_back();
 			}
 
 			if (return_specific_points)
@@ -263,8 +404,8 @@ ODE_Res_Long ode113_long(const ODE_Func_Long& F, const std::vector<long double>&
 					long double s = (tspan[tspan_idx] - (t - h)) / h;
 					s = std::clamp(s, 0.0L, 1.0L);
 					res.Time.push_back(tspan[tspan_idx]);
-					res.Result.push_back(hermite_dense(s, h, y_prev, f_prev, y, f_now));
-					tspan_idx++;
+					res.Result.push_back(hermite_interp(s, h, y_prev, f_prev, y, f_now));
+					++tspan_idx;
 				}
 			}
 			else
@@ -275,7 +416,7 @@ ODE_Res_Long ode113_long(const ODE_Func_Long& F, const std::vector<long double>&
 					{
 						long double s = static_cast<long double>(j) / static_cast<long double>(Options.Refine);
 						res.Time.push_back(t - h + s * h);
-						res.Result.push_back(hermite_dense(s, h, y_prev, f_prev, y, f_now));
+						res.Result.push_back(hermite_interp(s, h, y_prev, f_prev, y, f_now));
 					}
 				}
 
@@ -297,15 +438,15 @@ ODE_Res_Long ode113_long(const ODE_Func_Long& F, const std::vector<long double>&
 					if (v0 * v1 < 0.0L)
 					{
 						int direction = (ev_idx < ev_prev.direction.size()) ? ev_prev.direction[ev_idx] : 0;
-						if (direction == 0) 
+						if (direction == 0)
 						{
 							crossed = true;
 						}
-						else if (direction > 0 && v1 > v0) 
+						else if (direction > 0 && v1 > v0)
 						{
 							crossed = true;
 						}
-						else if (direction < 0 && v1 < v0) 
+						else if (direction < 0 && v1 < v0)
 						{
 							crossed = true;
 						}
@@ -316,10 +457,10 @@ ODE_Res_Long ode113_long(const ODE_Func_Long& F, const std::vector<long double>&
 						long double s_lo = 0.0L, s_hi = 1.0L;
 						long double v_lo = v0, v_hi = v1;
 
-						for (int b = 0; b < 30; ++b)
+						for (int b = 0; b < 40; ++b)
 						{
 							long double s_mid = 0.5L * (s_lo + s_hi);
-							auto y_mid = hermite_dense(s_mid, h, y_prev, f_prev, y, f_now);
+							auto y_mid = hermite_interp(s_mid, h, y_prev, f_prev, y, f_now);
 							auto ev_mid = (*Options.Events)(t - h + s_mid * h, y_mid);
 							long double v_mid = ev_mid.value[ev_idx];
 
@@ -336,7 +477,7 @@ ODE_Res_Long ode113_long(const ODE_Func_Long& F, const std::vector<long double>&
 						}
 
 						long double s_ev = 0.5L * (s_lo + s_hi);
-						auto y_ev = hermite_dense(s_ev, h, y_prev, f_prev, y, f_now);
+						auto y_ev = hermite_interp(s_ev, h, y_prev, f_prev, y, f_now);
 						long double t_ev = t - h + s_ev * h;
 
 						res.Te.push_back(t_ev);
@@ -352,91 +493,43 @@ ODE_Res_Long ode113_long(const ODE_Func_Long& F, const std::vector<long double>&
 				}
 			}
 
-			long double h_opt = h * std::pow(0.5L / std::max(err, 1e-18L), 1.0L / (order + 2));
-			int next_order = order;
-
-			if (order < max_order)
-			{
-				std::vector<long double> err_up_vec(n);
-				for (size_t i = 0; i < n; ++i)
-				{
-					err_up_vec[i] = h * G[order + 2] * d[order + 2][i];
-				}
-
-				long double err_up = 0.0L;
-				for (size_t i = 0; i < n; ++i)
-				{
-					long double tol = std::max(Options.Abs_Tol, Options.Rel_Tol * std::max(std::abs(y_prev[i]), std::abs(y[i])));
-					err_up = std::max(err_up, std::abs(err_up_vec[i]) / tol);
-				}
-
-				long double h_opt_up = h * std::pow(0.5L / std::max(err_up, 1e-18L), 1.0L / (order + 3));
-				if (h_opt_up > h_opt)
-				{
-					h_opt = h_opt_up;
-					next_order = order + 1;
-				}
-			}
-
-			if (order > 1)
-			{
-				std::vector<long double> err_down_vec(n);
-				for (size_t i = 0; i < n; ++i)
-				{
-					err_down_vec[i] = h * G[order] * d[order][i];
-				}
-
-				long double err_down = 0.0L;
-				for (size_t i = 0; i < n; ++i)
-				{
-					long double tol = std::max(Options.Abs_Tol, Options.Rel_Tol * std::max(std::abs(y_prev[i]), std::abs(y[i])));
-					err_down = std::max(err_down, std::abs(err_down_vec[i]) / tol);
-				}
-
-				long double h_opt_down = h * std::pow(0.5L / std::max(err_down, 1e-18L), 1.0L / (order + 1));
-				if (h_opt_down > h_opt)
-				{
-					h_opt = h_opt_down;
-					next_order = order - 1;
-				}
-			}
-
-			if (next_order > 9 && err < 1e-13L)
-			{
-				next_order = 9;
-			}
-
-			if (next_order > 7 && err < 1e-15L)
-			{
-				next_order = 7;
-			}
-
-			h_old = h;
-			h = dir * std::min(std::abs(h_opt), h_max);
-			h = dir * std::max(std::abs(h), 16.0L * eps * std::abs(t));
-			order = next_order;
-
 			if (return_specific_points && tspan_idx >= tspan.size())
 			{
 				break;
 			}
+
+			if (order < max_order && f_hist.size() >= static_cast<size_t>(order + 1) && err < 0.9L)
+			{
+				long double min_gap = std::abs(t_hist[0] - t_hist[1]);
+				for (int j = 1; j < order; ++j)
+				{
+					min_gap = std::min(min_gap, std::abs(t_hist[j] - t_hist[j + 1]));
+				}
+
+				if (min_gap >= 0.01L * std::abs(h))
+				{
+					order++;
+				}
+			}
+
+			long double eta = 0.9L * std::pow(1.0L / std::max(err, 1e-18L), 1.0L / (order + 1));
+			eta = std::clamp(eta, 0.2L, 2.0L);
+
+			long double h_new = std::min(std::abs(h * eta), h_max);
+			h_new = std::max(h_new, 16.0L * eps * std::abs(t));
+			h = dir * h_new;
 		}
 
 		else
 		{
-			if (Options.Stats) 
+			if (Options.Stats)
 			{
 				res.stats.nfailed++;
 			}
-			completed = false;
 
-			h *= 0.5L;
-			order = 1;
-			phi[0] = f_now;
-			for (int j = 1; j <= max_order + 1; ++j)
-			{
-				std::fill(phi[j].begin(), phi[j].end(), 0.0L);
-			}
+			long double eta = 0.9L * std::pow(1.0L / std::max(err, 1e-18L), 1.0L / (order + 1));
+			eta = std::clamp(eta, 0.1L, 1.0L);
+			h *= eta;
 		}
 	}
 
