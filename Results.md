@@ -80,20 +80,20 @@ benchmarks it ran in Adams mode, on the stiff ones in BDF mode.
 
 | Library | Method | Median time | Avg RSS (MB) | Peak RSS (MB) | Runs |
 |---|---|---|---|---|---|
-| C++ | matlab-ode-cpp — ode23 | 82.0 us | 4.20 | 4.20 | 7 |
+| C++ | matlab-ode-cpp — ode23 | 82.0 µs | 4.20 | 4.20 | 7 |
 | Python | scipy — SciPy RK23 (Bogacki-Shampine 3(2)) | 15.24 ms | 74.75 | 74.75 | 5 |
 | C++ | SUNDIALS — ARKode Bogacki-Shampine 4-2-3 | 0.21 ms | 4.51 | 4.51 | 7 |
-| C++ | matlab-ode-cpp — ode45 | 34.0 us | 4.26 | 4.26 | 7 |
+| C++ | matlab-ode-cpp — ode45 | 34.0 µs | 4.26 | 4.26 | 7 |
 | Python | scipy — SciPy RK45 (Dormand-Prince 5(4)) | 3.98 ms | 74.76 | 74.76 | 5 |
-| C++ | boost-odeint — runge_kutta_dopri5 | 7.0 us | 4.32 | 4.32 | 7 |
-| C++ | SUNDIALS — ARKode Dormand-Prince 7-4-5 | 64.0 us | 4.51 | 4.51 | 7 |
-| C++ | matlab-ode-cpp — ode78 | 45.0 us | 4.32 | 4.32 | 7 |
+| C++ | boost-odeint — runge_kutta_dopri5 | 7.0 µs | 4.32 | 4.32 | 7 |
+| C++ | SUNDIALS — ARKode Dormand-Prince 7-4-5 | 64.0 µs | 4.51 | 4.51 | 7 |
+| C++ | matlab-ode-cpp — ode78 | 45.0 µs | 4.32 | 4.32 | 7 |
 | Python | scipy — SciPy DOP853 (Dormand-Prince 8(5-3)) | 2.89 ms | 74.76 | 74.76 | 5 |
-| C++ | boost-odeint — runge_kutta_fehlberg78 | 6.0 us | 4.32 | 4.32 | 7 |
-| C++ | SUNDIALS — ARKode Fehlberg 13-7-8 | 57.0 us | 4.51 | 4.51 | 7 |
+| C++ | boost-odeint — runge_kutta_fehlberg78 | 6.0 µs | 4.32 | 4.32 | 7 |
+| C++ | SUNDIALS — ARKode Fehlberg 13-7-8 | 57.0 µs | 4.51 | 4.51 | 7 |
 | C++ | matlab-ode-cpp — ode113 | 0.11 ms | 4.32 | 4.32 | 7 |
 | Python | scipy — SciPy LSODA (Adams/BDF) | 0.72 ms | 74.77 | 74.77 | 5 |
-| C++ | SUNDIALS — CVODE Adams-Moulton | 71.0 us | 4.57 | 4.57 | 7 |
+| C++ | SUNDIALS — CVODE Adams-Moulton | 71.0 µs | 4.57 | 4.57 | 7 |
 
 ### P2 — harmonic oscillator (long-time oscillation), t ∈ [0, 100]
 
@@ -104,7 +104,7 @@ benchmarks it ran in Adams mode, on the stiff ones in BDF mode.
 | C++ | matlab-ode-cpp — ode78 | 0.25 ms | 4.82 | 4.82 | 7 |
 | C++ | matlab-ode-cpp — ode113 | 1.03 ms | 4.82 | 4.82 | 7 |
 | C++ | boost-odeint — runge_kutta_dopri5 | 0.10 ms | 4.82 | 4.82 | 7 |
-| C++ | boost-odeint — runge_kutta_fehlberg78 | 50.0 us | 4.82 | 4.82 | 7 |
+| C++ | boost-odeint — runge_kutta_fehlberg78 | 50.0 µs | 4.82 | 4.82 | 7 |
 | C++ | SUNDIALS — ARKode Bogacki-Shampine 4-2-3 | 3.71 ms | 4.82 | 4.82 | 7 |
 | C++ | SUNDIALS — ARKode Dormand-Prince 7-4-5 | 0.70 ms | 4.82 | 4.82 | 7 |
 | C++ | SUNDIALS — ARKode Fehlberg 13-7-8 | 0.52 ms | 4.82 | 4.82 | 7 |
@@ -122,8 +122,8 @@ benchmarks it ran in Adams mode, on the stiff ones in BDF mode.
 | C++ | matlab-ode-cpp — ode45 | 0.12 ms | 4.82 | 4.82 | 7 |
 | C++ | matlab-ode-cpp — ode78 | 0.26 ms | 4.82 | 4.82 | 7 |
 | C++ | matlab-ode-cpp — ode113 | 0.98 ms | 4.82 | 4.82 | 7 |
-| C++ | boost-odeint — runge_kutta_dopri5 | 77.0 us | 4.82 | 4.82 | 7 |
-| C++ | boost-odeint — runge_kutta_fehlberg78 | 55.0 us | 4.82 | 4.82 | 7 |
+| C++ | boost-odeint — runge_kutta_dopri5 | 77.0 µs | 4.82 | 4.82 | 7 |
+| C++ | boost-odeint — runge_kutta_fehlberg78 | 55.0 µs | 4.82 | 4.82 | 7 |
 | C++ | SUNDIALS — ARKode Bogacki-Shampine 4-2-3 | 1.34 ms | 4.82 | 4.82 | 7 |
 | C++ | SUNDIALS — ARKode Dormand-Prince 7-4-5 | 0.31 ms | 4.82 | 4.82 | 7 |
 | C++ | SUNDIALS — ARKode Fehlberg 13-7-8 | 0.28 ms | 4.82 | 4.82 | 7 |
