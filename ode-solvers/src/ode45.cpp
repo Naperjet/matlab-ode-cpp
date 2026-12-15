@@ -1,8 +1,10 @@
 #include "ode-suite.hpp"
+#include "ode_internal.hpp"
+#include <string>
 
 namespace
 {
-	std::vector<double> dopri5_dense(double theta, double h, const std::vector<double>& y, const std::vector<double>& y_next, const std::vector<std::vector<double>>& k)
+	std::vector<double> dopri5_dense(double theta, double h, const std::vector<double>& y, const std::vector<std::vector<double>>& k)
 	{
 
 		static const double P[7][4] =
@@ -62,24 +64,7 @@ namespace
 
 ODE_Res ode45(const ODE_Func& F, const std::vector<double>& tspan, const std::vector<double>& Init_Value, const ODE_Set& Options)
 {
-	if (tspan.size() < 2)
-	{
-		throw std::invalid_argument("ode45: tspan must contain at least two elements");
-	}
-
-	bool increasing = (tspan[1] >= tspan[0]);
-	for (size_t i = 1; i < tspan.size(); ++i)
-	{
-		if (increasing && tspan[i] < tspan[i - 1])
-		{
-			throw std::invalid_argument("ode45: Tspan is not strictly increasing.");
-		}
-
-		if (!increasing && tspan[i] > tspan[i - 1])
-		{
-			throw std::invalid_argument("ode45: Tspan is not strictly increasing.");
-		}
-	}
+	ode_detail::validate_inputs(tspan, Init_Value, Options, "ode45");
 
 	ODE_Res res;
 	const bool return_specific_points = (tspan.size() > 2);
@@ -90,15 +75,18 @@ ODE_Res ode45(const ODE_Func& F, const std::vector<double>& tspan, const std::ve
 	std::vector<double> y = Init_Value;
 	const size_t n = y.size();
 
-	if (n == 0)
-	{
-		throw std::invalid_argument("ode45: Initial state is empty");
-	}
-
 	res.Time.push_back(t);
 	res.Result.push_back(y);
 
 	double direction = (tf >= t0) ? 1.0 : -1.0;
+
+	std::vector<std::vector<double>> k(7, std::vector<double>(n));
+	std::vector<double> y_next(n);
+
+	k[0] = ode_detail::eval_rhs(F, t, y, n, res.stats, Options.Stats, "ode45");
+
+	double h_max = (Options.Max_Step > 0.0) ? Options.Max_Step : std::abs(tf - t0) / 10.0;
+	h_max = std::abs(h_max);
 
 	double h;
 	if (Options.Init_Step > 0.0)
@@ -107,30 +95,13 @@ ODE_Res ode45(const ODE_Func& F, const std::vector<double>& tspan, const std::ve
 	}
 	else
 	{
-		auto f0 = F(t, y);
-		if (Options.Stats)
-		{
-			res.stats.nfevals++;
-		}
-		h = estimate_initial_step(t0, tf, y, f0, Options.Rel_Tol, Options.Abs_Tol);
+		h = estimate_initial_step(t0, tf, y, k[0], Options.Rel_Tol, Options.Abs_Tol);
 	}
 
-	h = direction * std::abs(h);
-
-	double h_max = (Options.Max_Step > 0.0) ? Options.Max_Step : std::abs(tf - t0) / 10;
-	h_max = std::abs(h_max);
+	h = direction * std::min(std::abs(h), h_max > 0.0 ? h_max : std::abs(h));
 
 	const double eps = std::numeric_limits<double>::epsilon();
 	const size_t max_iter = 1'000'000;
-
-	std::vector<std::vector<double>> k(7, std::vector<double>(n));
-	std::vector<double> y_next(n);
-
-	k[0] = F(t, y);
-	if (Options.Stats)
-	{
-		res.stats.nfevals++;
-	}
 
 	size_t tspan_idx = 1;
 	size_t iter = 0;
@@ -152,70 +123,56 @@ ODE_Res ode45(const ODE_Func& F, const std::vector<double>& tspan, const std::ve
 		{
 			y_next[i] = y[i] + h * (1.0 / 5.0) * k[0][i];
 		}
-		k[1] = F(t + h * (1.0 / 5.0), y_next);
-		if (Options.Stats)
-		{
-			res.stats.nfevals++;
-		}
+		k[1] = ode_detail::eval_rhs(F, t + h * (1.0 / 5.0), y_next, n, res.stats, Options.Stats, "ode45");
 
 		for (size_t i = 0; i < n; ++i)
 		{
 			y_next[i] = y[i] + h * ((3.0 / 40.0) * k[0][i] + (9.0 / 40.0) * k[1][i]);
 		}
-		k[2] = F(t + h * (3.0 / 10.0), y_next);
-		if (Options.Stats)
-		{
-			res.stats.nfevals++;
-		}
+		k[2] = ode_detail::eval_rhs(F, t + h * (3.0 / 10.0), y_next, n, res.stats, Options.Stats, "ode45");
 
 		for (size_t i = 0; i < n; ++i)
 		{
 			y_next[i] = y[i] + h * ((44.0 / 45.0) * k[0][i] - (56.0 / 15.0) * k[1][i] + (32.0 / 9.0) * k[2][i]);
 		}
-		k[3] = F(t + h * (4.0 / 5.0), y_next);
-		if (Options.Stats)
-		{
-			res.stats.nfevals++;
-		}
+		k[3] = ode_detail::eval_rhs(F, t + h * (4.0 / 5.0), y_next, n, res.stats, Options.Stats, "ode45");
 
 		for (size_t i = 0; i < n; ++i)
 		{
 			y_next[i] = y[i] + h * ((19372.0 / 6561.0) * k[0][i] - (25360.0 / 2187.0) * k[1][i] + (64448.0 / 6561.0) * k[2][i] - (212.0 / 729.0) * k[3][i]);
 		}
-		k[4] = F(t + h * (8.0 / 9.0), y_next);
-		if (Options.Stats)
-		{
-			res.stats.nfevals++;
-		}
+		k[4] = ode_detail::eval_rhs(F, t + h * (8.0 / 9.0), y_next, n, res.stats, Options.Stats, "ode45");
 
 		for (size_t i = 0; i < n; ++i)
 		{
 			y_next[i] = y[i] + h * ((9017.0 / 3168.0) * k[0][i] - (355.0 / 33.0) * k[1][i] + (46732.0 / 5247.0) * k[2][i] + (49.0 / 176.0) * k[3][i] - (5103.0 / 18656.0) * k[4][i]);
 		}
-		k[5] = F(t + h, y_next);
-		if (Options.Stats)
-		{
-			res.stats.nfevals++;
-		}
+		k[5] = ode_detail::eval_rhs(F, t + h, y_next, n, res.stats, Options.Stats, "ode45");
 
 		for (size_t i = 0; i < n; ++i)
 		{
 			y_next[i] = y[i] + h * ((35.0 / 384.0) * k[0][i] + (500.0 / 1113.0) * k[2][i] + (125.0 / 192.0) * k[3][i] - (2187.0 / 6784.0) * k[4][i] + (11.0 / 84.0) * k[5][i]);
 		}
-		k[6] = F(t + h, y_next);
-		if (Options.Stats)
-		{
-			res.stats.nfevals++;
-		}
+		k[6] = ode_detail::eval_rhs(F, t + h, y_next, n, res.stats, Options.Stats, "ode45");
 
 		double max_err_ratio = 0.0;
 		for (size_t i = 0; i < n; i++)
 		{
+			if (!std::isfinite(y_next[i]))
+			{
+				throw std::runtime_error("ode45: solution became non-finite at t = " + std::to_string(t + h));
+			}
+
 			double error = h * ((35.0 / 384.0 - 5179.0 / 57600.0) * k[0][i] + (500.0 / 1113.0 - 7571.0 / 16695.0) * k[2][i] + (125.0 / 192.0 - 393.0 / 640.0) * k[3][i] - (2187.0 / 6784.0 - 92097.0 / 339200.0) * k[4][i] + (11.0 / 84.0 - 187.0 / 2100.0) * k[5][i] - (1.0 / 40.0) * k[6][i]);
 
 			double tol = std::max(Options.Abs_Tol, Options.Rel_Tol * std::max(std::abs(y[i]), std::abs(y_next[i])));
 
-			max_err_ratio = std::max(max_err_ratio, std::abs(error) / tol);
+			double ratio = std::abs(error) / tol;
+			if (!std::isfinite(ratio))
+			{
+				throw std::runtime_error("ode45: non-finite error estimate at t = " + std::to_string(t + h));
+			}
+			max_err_ratio = std::max(max_err_ratio, ratio);
 		}
 
 		bool stop_early = false;
@@ -227,112 +184,26 @@ ODE_Res ode45(const ODE_Func& F, const std::vector<double>& tspan, const std::ve
 				res.stats.nsteps++;
 			}
 
-			if (!Options.NonNegative.empty())
+			if (!Options.NonNegative.empty() && ode_detail::apply_nonneg(Options.NonNegative, y_next))
 			{
-				for (int idx : Options.NonNegative)
-				{
-					if (idx >= 0 && idx < static_cast<int>(n))
-					{
-						y_next[idx] = std::max(y_next[idx], 0.0);
-					}
-				}
+				k[6] = ode_detail::eval_rhs(F, t + h, y_next, n, res.stats, Options.Stats, "ode45");
 			}
 
-			if (return_specific_points)
-			{
-				while (tspan_idx < tspan.size() && ((direction > 0.0 && tspan[tspan_idx] <= t + h) || (direction < 0.0 && tspan[tspan_idx] >= t + h)))
-				{
-					double theta = (tspan[tspan_idx] - t) / h;
-					res.Time.push_back(tspan[tspan_idx]);
-					res.Result.push_back(dopri5_dense(theta, h, y, y_next, k));
-					++tspan_idx;
-				}
-			}
-			else
-			{
-				if (Options.Refine > 1)
-				{
-					for (int j = 1; j < Options.Refine; ++j)
-					{
-						double theta = static_cast<double>(j) / static_cast<double>(Options.Refine);
+			auto dense_fn = [&](double theta) {
+				return dopri5_dense(theta, h, y, k);
+			};
 
-						res.Time.push_back(t + theta * h);
-						res.Result.push_back(dopri5_dense(theta, h, y, y_next, k));
-					}
-				}
-
-				res.Time.push_back(t + h);
-				res.Result.push_back(y_next);
-			}
-
+			std::optional<ode_detail::TerminalHit<double>> terminal;
 			if (Options.Events)
 			{
-				auto ev_prev = (*Options.Events)(t, y);
-				auto ev_next = (*Options.Events)(t + h, y_next);
+				terminal = ode_detail::process_events(*Options.Events, t, y, t + h, y_next, dense_fn, Options.NonNegative, res, 30, "ode45");
+			}
 
-				for (size_t ev_idx = 0; ev_idx < ev_prev.value.size(); ++ev_idx)
-				{
-					double v0 = ev_prev.value[ev_idx];
-					double v1 = ev_next.value[ev_idx];
+			ode_detail::emit_step_output(t, t + h, y_next, direction, return_specific_points, tspan, tspan_idx, Options.Refine, Options.NonNegative, dense_fn, terminal, res);
 
-					bool crossed = false;
-					if (v0 * v1 < 0.0)
-					{
-						int dir = (ev_idx < ev_prev.direction.size())
-							? ev_prev.direction[ev_idx] : 0;
-						if (dir == 0) crossed = true;
-						else if (dir > 0 && v1 > v0)
-						{
-							crossed = true;
-						}
-						else if (dir < 0 && v1 < v0)
-						{
-							crossed = true;
-						}
-					}
-
-					if (crossed)
-					{
-						double th_lo = 0.0, th_hi = 1.0;
-						double v_lo = v0, v_hi = v1;
-
-						for (int b = 0; b < 30; ++b)
-						{
-							double th_mid = 0.5 * (th_lo + th_hi);
-							auto y_mid = dopri5_dense(th_mid, h, y, y_next, k);
-							auto ev_mid = (*Options.Events)(t + th_mid * h, y_mid);
-							double v_mid = ev_mid.value[ev_idx];
-
-							if (v_lo * v_mid <= 0.0)
-							{
-								th_hi = th_mid;
-								v_hi = v_mid;
-							}
-							else
-							{
-								th_lo = th_mid;
-								v_lo = v_mid;
-							}
-						}
-
-						double th_ev = 0.5 * (th_lo + th_hi);
-						auto y_ev = dopri5_dense(th_ev, h, y, y_next, k);
-						double t_ev = t + th_ev * h;
-
-						res.Te.push_back(t_ev);
-						res.Ye.push_back(y_ev);
-						res.Ie.push_back(static_cast<int>(ev_idx) + 1);
-
-						bool terminal = (ev_idx < ev_prev.isterminal.size())
-							? ev_prev.isterminal[ev_idx] : false;
-						if (terminal)
-						{
-							t = t_ev;
-							y = y_ev;
-							return res;
-						}
-					}
-				}
+			if (terminal)
+			{
+				return res;
 			}
 
 			t += h;
@@ -365,13 +236,15 @@ ODE_Res ode45(const ODE_Func& F, const std::vector<double>& tspan, const std::ve
 		}
 
 		h_scale = std::clamp(h_scale, 0.1, 5.0);
-		h = direction * std::max(std::abs(h * h_scale), 16.0 * eps * std::abs(t));
-		h = direction * std::min(std::abs(h), h_max);
+		const double h_min = 16.0 * eps * std::max({ std::abs(t), std::abs(t0), std::abs(tf), 1.0 });
+		double h_next = std::abs(h * h_scale);
 
-		if (std::abs(h) < 16.0 * eps * std::abs(t) && max_err_ratio > 1.0)
+		if (max_err_ratio > 1.0 && h_next < h_min)
 		{
 			throw std::runtime_error("ode45: step size below minimum. Consider a stiff solver.");
 		}
+
+		h = direction * std::min(std::max(h_next, h_min), h_max);
 
 		if (stop_early)
 		{

@@ -1,4 +1,6 @@
 #include "ode-suite.hpp"
+#include "ode_internal.hpp"
+#include <string>
 #include <string>
 
 namespace
@@ -1031,24 +1033,7 @@ namespace
 
 ODE_Res_Long ode89(const ODE_Func_Long& F, const std::vector<long double>& tspan, const std::vector<long double>& Init_Value, const ODE_Set_Long& Options)
 {
-	if (tspan.size() < 2)
-	{
-		throw std::invalid_argument("ode89: tspan must contain at least two elements.");
-	}
-
-	bool increasing = (tspan[1] >= tspan[0]);
-	for (size_t i = 1; i < tspan.size(); ++i)
-	{
-		if (increasing && tspan[i] < tspan[i - 1])
-		{
-			throw std::invalid_argument("ode89: tspan must be strictly increasing.");
-		}
-
-		if (!increasing && tspan[i] > tspan[i - 1])
-		{
-			throw std::invalid_argument("ode89: tspan must be strictly decreasing.");
-		}
-	}
+	ode_detail::validate_inputs(tspan, Init_Value, Options, "ode89");
 
 	ODE_Res_Long res;
 	const bool return_specific_points = (tspan.size() > 2);
@@ -1058,35 +1043,27 @@ ODE_Res_Long ode89(const ODE_Func_Long& F, const std::vector<long double>& tspan
 
 	std::vector<long double>y = Init_Value;
 	const size_t n = y.size();
-	if (n == 0)
-	{
-		throw std::invalid_argument("ode89: initial state cannot be empty");
-	}
 
 	res.Time.push_back(t);
 	res.Result.push_back(y);
 
 	long double direction = (tf >= t0) ? 1.0L : -1.0L;
 
+	long double h_max = (Options.Max_Step > 0.0L) ? Options.Max_Step : std::abs(tf - t0) / 10.0L;
+	h_max = std::abs(h_max);
+
 	long double h;
-	if (Options.Init_Step > 0.0)
+	if (Options.Init_Step > 0.0L)
 	{
 		h = Options.Init_Step;
 	}
 	else
 	{
-		auto f0 = F(t, y);
-		if (Options.Stats)
-		{
-			res.stats.nfevals++;
-		}
+		auto f0 = ode_detail::eval_rhs(F, t, y, n, res.stats, Options.Stats, "ode89");
 		h = estimate_initial_step(t0, tf, y, f0, Options.Rel_Tol, Options.Abs_Tol);
 	}
 
-	h = direction * std::abs(h);
-
-	long double h_max = (Options.Max_Step > 0.0L) ? Options.Max_Step : std::abs(tf - t0) / 10.0L;
-	h_max = std::abs(h_max);
+	h = direction * std::min(std::abs(h), h_max > 0.0L ? h_max : std::abs(h));
 	
 	const long double eps = std::numeric_limits<long double>::epsilon();
 	const size_t max_iter = 1'000'000;
@@ -1128,11 +1105,7 @@ ODE_Res_Long ode89(const ODE_Func_Long& F, const std::vector<long double>& tspan
 				y_tmp[i] = y[i] + h * sum_long;
 			}
 
-			K[s] = F(t + c[s] * h, y_tmp);
-			if (Options.Stats)
-			{
-				res.stats.nfevals++;
-			}
+			K[s] = ode_detail::eval_rhs(F, t + c[s] * h, y_tmp, n, res.stats, Options.Stats, "ode89");
 		}
 
 		for (size_t i = 0; i < n; ++i)
@@ -1169,7 +1142,7 @@ ODE_Res_Long ode89(const ODE_Func_Long& F, const std::vector<long double>& tspan
 			err = std::max(err, std::abs(y_err[i]) / tol);
 		}
 
-		if (err <= 1.0L || std::abs(h) <= 16.0L * eps * std::abs(t))
+		if (err <= 1.0L)
 		{
 			if (Options.Stats)
 			{
@@ -1178,13 +1151,7 @@ ODE_Res_Long ode89(const ODE_Func_Long& F, const std::vector<long double>& tspan
 
 			if (!Options.NonNegative.empty())
 			{
-				for (int idx : Options.NonNegative)
-				{
-					if (idx >= 0 && idx < static_cast<int>(n))
-					{
-						y_next[idx] = std::max(y_next[idx], 0.0L);
-					}
-				}
+				ode_detail::apply_nonneg(Options.NonNegative, y_next);
 			}
 
 			for (int s = stages_core; s < stages_dense; ++s)
@@ -1212,121 +1179,31 @@ ODE_Res_Long ode89(const ODE_Func_Long& F, const std::vector<long double>& tspan
 					y_tmp[i] = y[i] + h * sum_long;
 				}
 
-				K[s] = F(t + c[s] * h, y_tmp);
-				if (Options.Stats)
-				{
-					res.stats.nfevals++;
-				}
+				K[s] = ode_detail::eval_rhs(F, t + c[s] * h, y_tmp, n, res.stats, Options.Stats, "ode89");
 			}
 
 			std::vector<long double> y_prev = y;
+			long double t_prev = t;
 
 			t += h;
 			y = y_next;
 
-			if (return_specific_points)
-			{
-				while (tspan_idx < tspan.size() && ((direction > 0.0L && tspan[tspan_idx] <= t) || (direction < 0.0L && tspan[tspan_idx] >= t)))
-				{
-					long double theta = (tspan[tspan_idx] - (t - h)) / h;
-					theta = std::clamp(theta, 0.0L, 1.0L);
-					res.Time.push_back(tspan[tspan_idx]);
-					res.Result.push_back(dense9(theta, h, y_prev, K));
-					++tspan_idx;
-				}
-			}
+			auto dense_fn = [&](long double theta) {
+				return dense9(theta, h, y_prev, K);
+			};
 
-			else
-			{
-				if (Options.Refine > 1)
-				{
-					for (int j = 1; j < Options.Refine; ++j)
-					{
-						long double theta = static_cast<long double>(j) / static_cast<long double>(Options.Refine);
-						res.Time.push_back(t - h + theta * h);
-						res.Result.push_back(dense9(theta, h, y_prev, K));
-					}
-				}
-
-				res.Time.push_back(t);
-				res.Result.push_back(y);
-			}
-
+			std::optional<ode_detail::TerminalHit<long double>> terminal;
 			if (Options.Events)
 			{
-				auto ev_prev = (*Options.Events)(t - h, y_prev);
-				auto ev_next = (*Options.Events)(t, y);
-
-				for (size_t ev_idx = 0; ev_idx < ev_prev.value.size(); ++ev_idx)
-				{
-					long double v0 = ev_prev.value[ev_idx];
-					long double v1 = ev_next.value[ev_idx];
-
-					bool crossed = false;
-
-					if (v0 * v1 < 0.0L)
-					{
-						int dir = (ev_idx < ev_prev.direction.size()) ? ev_prev.direction[ev_idx] : 0;
-						if (dir == 0)
-						{
-							crossed = true;
-						}
-						else if (dir > 0 && v1 > v0)
-						{
-							crossed = true;
-						}
-						else if (dir < 0 && v1 < v0)
-						{
-							crossed = true;
-						}
-					}
-
-					if (crossed)
-					{
-						long double th_lo = 0.0L;
-						long double th_hi = 1.0L;
-
-						long double v_lo = v0;
-						long double v_hi = v1;
-
-						for (int b = 0; b < 30; ++b)
-						{
-							long double th_mid = 0.5L * (th_lo + th_hi);
-							auto y_mid = dense9(th_mid, h, y_prev, K);
-							auto ev_mid = (*Options.Events)(t - h + th_mid * h, y_mid);
-							long double v_mid = ev_mid.value[ev_idx];
-
-							if (v_lo * v_mid <= 0.0L)
-							{
-								th_hi = th_mid;
-								v_hi = v_mid;
-							}
-							else
-							{
-								th_lo = th_mid;
-								v_lo = v_mid;
-							}
-						}
-
-						long double th_ev = 0.5L * (th_lo + th_hi);
-						auto y_ev = dense9(th_ev, h, y_prev, K);
-						long double t_ev = t - h + th_ev * h;
-
-						res.Te.push_back(t_ev);
-						res.Ye.push_back(y_ev);
-						res.Ie.push_back(static_cast<int>(ev_idx) + 1);
-
-						bool terminal = (ev_idx < ev_prev.isterminal.size()) ? ev_prev.isterminal[ev_idx] : false;
-
-						if (terminal)
-						{
-							return res;
-						}
-					}
-				}
+				terminal = ode_detail::process_events(*Options.Events, t_prev, y_prev, t, y, dense_fn, Options.NonNegative, res, 50, "ode89");
 			}
 
-			K[0] = K[15];
+			ode_detail::emit_step_output(t_prev, t, y, direction, return_specific_points, tspan, tspan_idx, Options.Refine, Options.NonNegative, dense_fn, terminal, res);
+
+			if (terminal)
+			{
+				return res;
+			}
 
 			err_old = std::max(err, 1e-10L);
 
@@ -1355,13 +1232,13 @@ ODE_Res_Long ode89(const ODE_Func_Long& F, const std::vector<long double>& tspan
 		}
 
 		h_scale = std::clamp(h_scale, 0.1L, 5.0L);
-		h = direction * std::max(std::abs(h * h_scale), 16.0L * eps * std::abs(t));
-		h = direction * std::min(std::abs(h), h_max);
-
-		if (std::abs(h) < 16.0L * eps * std::abs(t) && err > 1.0L)
+		const long double h_min = 16.0L * eps * std::max({ std::abs(t), std::abs(t0), std::abs(tf), 1.0L });
+		long double h_next = std::abs(h * h_scale);
+		if (err > 1.0L && h_next < h_min)
 		{
 			throw std::runtime_error("ode89: step size below minimum");
 		}
+		h = direction * std::min(std::max(h_next, h_min), h_max);
 		
 	}
 

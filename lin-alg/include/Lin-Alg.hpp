@@ -36,8 +36,8 @@ struct mat
 
 	mat() = default;
 
-	int rows;
-	int cols;
+	int rows = 0;
+	int cols = 0;
 
 	mat(int r, int c, double initial_val = 0.0);
 

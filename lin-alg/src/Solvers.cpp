@@ -1,10 +1,14 @@
 #include "Lin-Alg.hpp"
-#include<algorithm>
+#include <algorithm>
+#include <limits>
 
 void lu_factor(mat& A, std::vector<size_t>& pivot_indices)
 {
-	size_t n = A.rows;
-	assert(n == static_cast<size_t>(A.cols) && "LU factorization needs a square matrix");
+	if (A.rows < 0 || A.cols < 0 || A.rows != A.cols)
+	{
+		throw std::invalid_argument("lu_factor: matrix must be square with non-negative dimensions");
+	}
+	size_t n = static_cast<size_t>(A.rows);
 
 	pivot_indices.resize(n);
 	for (size_t i = 0; i < n; ++i)
@@ -29,8 +33,7 @@ void lu_factor(mat& A, std::vector<size_t>& pivot_indices)
 			}
 		}
 
-		const double threshold = std::numeric_limits<double>::epsilon() * n;
-		if (max_val < threshold)
+		if (!(max_val > 0.0) || max_val <= std::numeric_limits<double>::min())
 		{
 			throw std::runtime_error("Singular Matrix Detected");
 		}
@@ -68,7 +71,15 @@ void lu_factor(mat& A, std::vector<size_t>& pivot_indices)
 
 vec lu_solve(const mat& LU, const std::vector<size_t>& pivot_indices, const vec& b)
 {
-	size_t n = LU.rows;
+	if (LU.rows < 0 || LU.cols < 0 || LU.rows != LU.cols)
+	{
+		throw std::invalid_argument("lu_solve: LU must be a square matrix");
+	}
+	size_t n = static_cast<size_t>(LU.rows);
+	if (pivot_indices.size() != n || b.size() != n)
+	{
+		throw std::invalid_argument("lu_solve: dimension mismatch");
+	}
 	vec x(n);
 
 	const double* LU_ptr = LU.data.data();
@@ -77,6 +88,10 @@ vec lu_solve(const mat& LU, const std::vector<size_t>& pivot_indices, const vec&
 
 	for (size_t i = 0; i < n; ++i)
 	{
+		if (pivot_indices[i] >= n)
+		{
+			throw std::out_of_range("lu_solve: pivot index out of range");
+		}
 		x_ptr[i] = b_ptr[pivot_indices[i]];
 	}
 
@@ -94,7 +109,12 @@ vec lu_solve(const mat& LU, const std::vector<size_t>& pivot_indices, const vec&
 	for (size_t j = n; j-- > 0;)
 	{
 		size_t col_j_offset = j * n;
-		x_ptr[j] /= LU_ptr[col_j_offset + j];
+		double diag = LU_ptr[col_j_offset + j];
+		if (diag == 0.0)
+		{
+			throw std::runtime_error("lu_solve: zero diagonal pivot");
+		}
+		x_ptr[j] /= diag;
 		double x_j = x_ptr[j];
 
 		for (size_t i = 0; i < j; ++i)

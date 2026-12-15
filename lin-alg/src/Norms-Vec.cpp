@@ -2,7 +2,10 @@
 
 double dot(const vec& v1, const vec& v2)
 {
-	assert(v1.size() == v2.size() && "Dot Product Dimension Mismatch");
+	if (v1.size() != v2.size())
+	{
+		throw std::invalid_argument("dot: dimension mismatch");
+	}
 	double sum = 0.0;
 	size_t n = v1.size();
 
@@ -33,9 +36,16 @@ double norm_inf(const vec& v)
 
 double norm_wts(const vec& v, const vec& weights)
 {
-	assert(v.size() == weights.size() && "Norm Dimension Mismatch");
+	if (v.size() != weights.size())
+	{
+		throw std::invalid_argument("norm_wts: dimension mismatch");
+	}
 	double sum = 0.0;
 	size_t n = v.size();
+	if (n == 0)
+	{
+		return 0.0;
+	}
 
 	for (size_t i = 0; i < n; ++i)
 	{

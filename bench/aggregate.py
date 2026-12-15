@@ -8,7 +8,7 @@ import subprocess
 from collections import defaultdict
 from pathlib import Path
 
-ROOT = Path("/mnt/8aa78817-c842-477d-b3a5-de701ea38520/GItHub/matlab-ode-cpp")
+ROOT = Path(__file__).resolve().parent.parent
 CPP_CSV = ROOT / "bench" / "data" / "results_cpp.csv"
 PY_CSV = ROOT / "bench" / "data" / "results_scipy.csv"
 
