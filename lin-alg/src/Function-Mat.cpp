@@ -2,9 +2,12 @@
 
 vec mat_vec_multiply(const mat& m, const vec& v)
 {
+	if (m.rows < 0 || m.cols < 0 || static_cast<size_t>(m.cols) != v.size())
+	{
+		throw std::invalid_argument("mat_vec_multiply: dimension mismatch");
+	}
 	size_t cols = static_cast<size_t>(m.cols);
 	size_t rows = static_cast<size_t>(m.rows);
-	assert(cols == v.size() && "Matrix and Vector Multiplication Dimension Mismatch");
 
 	vec result(rows, 0.0);
 
@@ -28,6 +31,10 @@ vec mat_vec_multiply(const mat& m, const vec& v)
 
 mat identity(int size)
 {
+	if (size < 0)
+	{
+		throw std::invalid_argument("identity: size must be non-negative");
+	}
 	mat I(size, size, 0.0);
 
 	for (int i = 0; i < size; ++i)

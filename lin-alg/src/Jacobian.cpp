@@ -6,6 +6,10 @@
 mat Jacob_make(RHS_Fcn f, double t, const vec& y, const vec& f_val)
 {
 	size_t n = y.size();
+	if (f_val.size() != n)
+	{
+		throw std::invalid_argument("Jacob_make: f_val size mismatch");
+	}
 	mat Jacob(static_cast<int>(n), static_cast<int>(n));
 
 	const double eps = std::sqrt(std::numeric_limits<double>::epsilon());
@@ -23,6 +27,10 @@ mat Jacob_make(RHS_Fcn f, double t, const vec& y, const vec& f_val)
 		y_ptr[j] = yj + step;
 
 		vec f_p = f(t, y_p);
+		if (f_p.size() != n)
+		{
+			throw std::invalid_argument("Jacob_make: RHS return size mismatch");
+		}
 		const double* f_p_ptr = f_p.data.data();
 
 		double inv_step = 1.0 / step;

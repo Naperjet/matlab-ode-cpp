@@ -2,7 +2,10 @@
 
 mat mat::operator+(const mat& other) const
 {
-	assert(rows == other.rows && cols == other.cols);
+	if (rows != other.rows || cols != other.cols)
+	{
+		throw std::invalid_argument("mat: dimension mismatch");
+	}
 	mat result(rows, cols);
 
 	size_t n = data.size();
@@ -22,7 +25,10 @@ mat mat::operator+(const mat& other) const
 
 mat mat::operator-(const mat& other) const
 {
-	assert(rows == other.rows && cols == other.cols);
+	if (rows != other.rows || cols != other.cols)
+	{
+		throw std::invalid_argument("mat: dimension mismatch");
+	}
 	mat result(rows, cols);
 
 	size_t n = data.size();
@@ -57,7 +63,10 @@ mat mat::operator*(double scalar) const
 
 mat& mat::operator+=(const mat& other)
 {
-	assert(rows == other.rows && cols == other.cols);
+	if (rows != other.rows || cols != other.cols)
+	{
+		throw std::invalid_argument("mat: dimension mismatch");
+	}
 	size_t n = data.size();
 	double* a = data.data();
 	const double* b = other.data.data();
@@ -72,7 +81,10 @@ mat& mat::operator+=(const mat& other)
 
 mat& mat::operator-=(const mat& other)
 {
-	assert(rows == other.rows && cols == other.cols);
+	if (rows != other.rows || cols != other.cols)
+	{
+		throw std::invalid_argument("mat: dimension mismatch");
+	}
 	size_t n = data.size();
 	double* a = data.data();
 	const double* b = other.data.data();

@@ -1,4 +1,5 @@
 #include "ode-suite.hpp"
+#include "ode_internal.hpp"
 #include "Lin-Alg.hpp"
 #include <deque>
 
@@ -109,6 +110,14 @@ vec deval(double t_query, const ODE_Res& sol)
 		throw std::runtime_error("deval requires at least 2 data points");
 	}
 
+	if (t.front() > t.back())
+	{
+		ODE_Res rev = sol;
+		std::reverse(rev.Time.begin(), rev.Time.end());
+		std::reverse(rev.Result.begin(), rev.Result.end());
+		return deval(t_query, rev);
+	}
+
 	if (t_query <= t.front())
 	{
 		return vec(r.front());
@@ -155,33 +164,13 @@ vec deval(double t_query, const ODE_Res& sol)
 
 ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const std::vector<double>& Init_Value, const ODE_Set& Options)
 {
-	if (tspan.size() < 2)
-	{
-		throw std::invalid_argument("ode15s: tspan must have at least two elements");
-	}
-
-	bool increasing = (tspan[1] > tspan[0]);
-	for (size_t i = 1; i < tspan.size(); ++i)
-	{
-		if (increasing && tspan[i] < tspan[i - 1])
-		{
-			throw std::invalid_argument("ode15s: tspan must be strictly increasing");
-		}
-		if (!increasing && tspan[i] > tspan[i - 1])
-		{
-			throw std::invalid_argument("ode15s: tspan must be strictly decreasing");
-		}
-	}
+	ode_detail::validate_inputs(tspan, Init_Value, Options, "ode15s");
 
 	double t0 = tspan.front();
 	double tf = tspan.back();
 	double direction = (tf >= t0) ? 1.0 : -1.0;
 
 	size_t n_eq = Init_Value.size();
-	if (n_eq == 0)
-	{
-		throw std::invalid_argument("ode15s: initial state cannot be empty");
-	}
 
 	ODE_Res res;
 	vec y(Init_Value);
@@ -194,14 +183,13 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 
 	RHS_Fcn f_wrap = [&](double t_in, const vec& y_in) -> vec
 		{
-			if (Options.Stats)
-			{
-				res.stats.nfevals++;
-			}
-			return vec(F(t_in, y_in.data));
+			return vec(ode_detail::eval_rhs(F, t_in, y_in.data, n_eq, res.stats, Options.Stats, "ode15s"));
 		};
 
 	double t = t0;
+
+	double h_max = (Options.Max_Step > 0) ? Options.Max_Step : std::abs(tf - t0) / 10.0;
+	h_max = std::abs(h_max);
 
 	double h;
 	if (Options.Init_Step > 0)
@@ -224,10 +212,7 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 		}
 		h = std::min(h, h_first);
 	}
-	h = direction * std::abs(h);
-
-	double h_max = (Options.Max_Step > 0) ? Options.Max_Step : std::abs(tf - t0) / 10;
-	h_max = std::abs(h_max);
+	h = direction * std::min(std::abs(h), h_max > 0.0 ? h_max : std::abs(h));
 
 	const double eps = std::numeric_limits<double>::epsilon();
 	const double h_min = 16.0 * eps * std::max({ std::abs(t0), std::abs(tf), 1.0 });
@@ -248,8 +233,15 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 	bool requires_jacobian_update = true;
 	bool requires_matrix_factorization = true;
 
+	const size_t max_iter = 1'000'000;
+	size_t iter_count = 0;
+
 	while ((direction > 0.0 && t < tf) || (direction < 0.0 && t > tf))
 	{
+		if (++iter_count > max_iter)
+		{
+			throw std::runtime_error("ode15s: maximum iterations exceeded");
+		}
 		if ((direction > 0.0 && t + h > tf) || (direction < 0.0 && t + h < tf))
 		{
 			h = tf - t;
@@ -360,6 +352,20 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 				delta = lu_solve(A, pivots, G);
 				y_iter -= delta;
 
+				bool finite_ok = true;
+				for (size_t i = 0; i < n_eq; ++i)
+				{
+					if (!std::isfinite(y_iter[i]))
+					{
+						finite_ok = false;
+						break;
+					}
+				}
+				if (!finite_ok)
+				{
+					break;
+				}
+
 				double delta_wrms = wrms_norm(delta, y, y_iter, Options.Abs_Tol, Options.Rel_Tol);
 
 				if (delta_wrms < 0.1)
@@ -390,6 +396,21 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 			vec lte = y_next - y_predictor;
 			double error_norm = wrms_norm(lte, y, y_next, Options.Abs_Tol, Options.Rel_Tol);
 
+			if (!std::isfinite(error_norm))
+			{
+				if (Options.Stats)
+				{
+					res.stats.nfailed++;
+				}
+				h *= 0.5;
+				requires_matrix_factorization = true;
+				if (current_order > 1)
+				{
+					current_order--;
+				}
+				continue;
+			}
+
 			if (error_norm <= 1.0)
 			{
 				if (Options.Stats)
@@ -399,11 +420,48 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 
 				size_t order_used = current_order;
 
+				if (!Options.NonNegative.empty())
+				{
+					ode_detail::apply_nonneg(Options.NonNegative, y_next.data);
+				}
+
+				double t_prev = t;
+				vec y_prev = y;
+
 				t += h;
 				y = y_next;
+				step_accepted = true;
+
+				if (Options.Events)
+				{
+					ODE_Res window;
+					size_t w = std::min<size_t>(3, res.Time.size());
+					window.Time.assign(res.Time.end() - w, res.Time.end());
+					window.Result.assign(res.Result.end() - w, res.Result.end());
+					window.Time.push_back(t);
+					window.Result.push_back(y.data);
+					if (direction < 0.0)
+					{
+						std::reverse(window.Time.begin(), window.Time.end());
+						std::reverse(window.Result.begin(), window.Result.end());
+					}
+
+					auto dense_fn = [&](double s) {
+						double t_q = t_prev + s * (t - t_prev);
+						return deval(t_q, window).data;
+					};
+
+					auto terminal = ode_detail::process_events(*Options.Events, t_prev, y_prev.data, t, y.data, dense_fn, Options.NonNegative, res, 40, "ode15s");
+					if (terminal)
+					{
+						res.Time.push_back(terminal->t_ev);
+						res.Result.push_back(terminal->y_ev);
+						return res;
+					}
+				}
+
 				res.Time.push_back(t);
 				res.Result.push_back(y.data);
-				step_accepted = true;
 
 				history.push_front(y);
 				time_history.push_front(t);
@@ -411,78 +469,6 @@ ODE_Res ode15s_core(const ODE_Func& F, const std::vector<double>& tspan, const s
 				{
 					history.pop_back();
 					time_history.pop_back();
-				}
-
-				if (Options.Events)
-				{
-					double t_prev = time_history[1];
-					vec y_prev = history[1];
-
-					auto ev_prev = (*Options.Events)(t_prev, y_prev.data);
-					auto ev_next = (*Options.Events)(t, y.data);
-
-					for (size_t ev_idx = 0; ev_idx < ev_prev.value.size(); ++ev_idx)
-					{
-						double v0 = ev_prev.value[ev_idx];
-						double v1 = ev_next.value[ev_idx];
-
-						bool crossed = false;
-						if (v0 * v1 < 0.0)
-						{
-							int ev_dir = (ev_idx < ev_prev.direction.size()) ? ev_prev.direction[ev_idx] : 0;
-							crossed = (ev_dir == 0) || (ev_dir > 0 && v1 > v0) || (ev_dir < 0 && v1 < v0);
-						}
-
-						if (crossed)
-						{
-							ODE_Res window;
-							size_t w = std::min<size_t>(4, res.Time.size());
-							window.Time.assign(res.Time.end() - w, res.Time.end());
-							window.Result.assign(res.Result.end() - w, res.Result.end());
-							if (direction < 0.0)
-							{
-								std::reverse(window.Time.begin(), window.Time.end());
-								std::reverse(window.Result.begin(), window.Result.end());
-							}
-
-							double s_lo = 0.0, s_hi = 1.0;
-							double v_lo = v0, v_hi = v1;
-
-							for (int b = 0; b < 40; ++b)
-							{
-								double s_mid = 0.5 * (s_lo + s_hi);
-								double t_mid = t_prev + s_mid * (t - t_prev);
-								vec y_mid = deval(t_mid, window);
-								auto ev_mid = (*Options.Events)(t_mid, y_mid.data);
-								double v_mid = ev_mid.value[ev_idx];
-
-								if (v_lo * v_mid <= 0.0)
-								{
-									s_hi = s_mid;
-									v_hi = v_mid;
-								}
-								else
-								{
-									s_lo = s_mid;
-									v_lo = v_mid;
-								}
-							}
-
-							double s_ev = 0.5 * (s_lo + s_hi);
-							double t_ev = t_prev + s_ev * (t - t_prev);
-							vec y_ev = deval(t_ev, window);
-
-							res.Te.push_back(t_ev);
-							res.Ye.push_back(y_ev.data);
-							res.Ie.push_back(static_cast<int>(ev_idx) + 1);
-
-							bool terminal = (ev_idx < ev_prev.isterminal.size()) ? ev_prev.isterminal[ev_idx] : false;
-							if (terminal)
-							{
-								return res;
-							}
-						}
-					}
 				}
 
 				if (current_order < max_order && history.size() >= current_order + 2 && error_norm < 0.5)
@@ -547,6 +533,10 @@ ODE_Res ode15s(const ODE_Func& F, const std::vector<double>& tspan, const std::v
 				{
 					double t_interp = t_prev + (t_curr - t_prev) * (static_cast<double>(j) / static_cast<double>(Options.Refine));
 					vec interp = deval(t_interp, raw_res);
+					if (!Options.NonNegative.empty())
+					{
+						ode_detail::apply_nonneg(Options.NonNegative, interp.data);
+					}
 					refined.Time.push_back(t_interp);
 					refined.Result.push_back(interp.data);
 				}
@@ -582,6 +572,10 @@ ODE_Res ode15s(const ODE_Func& F, const std::vector<double>& tspan, const std::v
 		}
 
 		vec interp = deval(target_time, raw_res);
+		if (!Options.NonNegative.empty())
+		{
+			ode_detail::apply_nonneg(Options.NonNegative, interp.data);
+		}
 		dense_res.Time.push_back(target_time);
 		dense_res.Result.push_back(interp.data);
 	}

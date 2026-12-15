@@ -3,7 +3,10 @@
 vec vec::operator+(const vec& other) const
 {
 	size_t n = size();
-	assert(n == other.size() && "Vector Addition Dimension Mismatch");
+	if (n != other.size())
+	{
+		throw std::invalid_argument("vec::operator+: dimension mismatch");
+	}
 	vec result(n);
 
 	double* res_ptr = result.data.data();
@@ -21,7 +24,10 @@ vec vec::operator+(const vec& other) const
 vec vec::operator-(const vec& other) const
 {
 	size_t n = size();
-	assert(n == other.size() && "Vector Subtraction Dimension Mismatch");
+	if (n != other.size())
+	{
+		throw std::invalid_argument("vec::operator-: dimension mismatch");
+	}
 	vec result(n);
 
 	double* res_ptr = result.data.data();
@@ -55,7 +61,10 @@ vec vec::operator*(double scalar) const
 vec& vec::operator+=(const vec& other)
 {
 	size_t n = size();
-	assert(n == other.size() && "Vector += Dimension Mismatch");
+	if (n != other.size())
+	{
+		throw std::invalid_argument("vec::operator+=: dimension mismatch");
+	}
 
 	double* this_ptr = data.data();
 	const double* other_ptr = other.data.data();
@@ -71,7 +80,10 @@ vec& vec::operator+=(const vec& other)
 vec& vec::operator-=(const vec& other)
 {
 	size_t n = size();
-	assert(n == other.size() && "Vector -= Dimension Mismatch");
+	if (n != other.size())
+	{
+		throw std::invalid_argument("vec::operator-=: dimension mismatch");
+	}
 
 	double* this_ptr = data.data();
 	const double* other_ptr = other.data.data();

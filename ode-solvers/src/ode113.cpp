@@ -1,4 +1,5 @@
 #include "ode-suite.hpp"
+#include "ode_internal.hpp"
 #include <string>
 #include <deque>
 
@@ -99,24 +100,7 @@ namespace
 
 ODE_Res ode113(const ODE_Func& F, const std::vector<double>& tspan, const std::vector<double>& Init_Value, const ODE_Set& Options)
 {
-	if (tspan.size() < 2)
-	{
-		throw std::invalid_argument("ode113: tspan must contain at least two points");
-	}
-
-	bool increasing = (tspan[1] > tspan[0]);
-	for (size_t i = 1; i < tspan.size(); ++i)
-	{
-		if (increasing && tspan[i] < tspan[i - 1])
-		{
-			throw std::invalid_argument("ode113: tspan must be strictly increasing.");
-		}
-
-		if (!increasing && tspan[i] > tspan[i - 1])
-		{
-			throw std::invalid_argument("ode113: tspan must be strictly decreasing.");
-		}
-	}
+	ode_detail::validate_inputs(tspan, Init_Value, Options, "ode113");
 
 	ODE_Res res;
 	const bool return_specific_points = (tspan.size() > 2);
@@ -127,35 +111,27 @@ ODE_Res ode113(const ODE_Func& F, const std::vector<double>& tspan, const std::v
 	std::vector<double> y = Init_Value;
 	const size_t n = y.size();
 
-	if (n == 0)
-	{
-		throw std::invalid_argument("ode113: initial state cannot be empty");
-	}
-
 	res.Time.push_back(t);
 	res.Result.push_back(y);
 
-	double dir = (tf > t0) ? 1.0 : -1.0;
+	if (t0 == tf)
+	{
+		return res;
+	}
+
+	double dir = (tf >= t0) ? 1.0 : -1.0;
+
+	double h_max = (Options.Max_Step > 0.0) ? Options.Max_Step : std::abs(tf - t0) / 10.0;
+	h_max = std::abs(h_max);
 
 	double h;
-	std::vector<double> f0;
+	std::vector<double> f0 = ode_detail::eval_rhs(F, t, y, n, res.stats, Options.Stats, "ode113");
 	if (Options.Init_Step > 0.0)
 	{
 		h = Options.Init_Step;
-		f0 = F(t, y);
-		if (Options.Stats)
-		{
-			res.stats.nfevals++;
-		}
 	}
 	else
 	{
-		f0 = F(t, y);
-		if (Options.Stats)
-		{
-			res.stats.nfevals++;
-		}
-
 		double d0 = 0.0, d1 = 0.0;
 		for (size_t i = 0; i < n; ++i)
 		{
@@ -170,13 +146,9 @@ ODE_Res ode113(const ODE_Func& F, const std::vector<double>& tspan, const std::v
 		std::vector<double> y1(n);
 		for (size_t i = 0; i < n; ++i)
 		{
-			y1[i] = y[i] + h0 * f0[i];
+			y1[i] = y[i] + dir * h0 * f0[i];
 		}
-		auto f1 = F(t + h0, y1);
-		if (Options.Stats)
-		{
-			res.stats.nfevals++;
-		}
+		auto f1 = ode_detail::eval_rhs(F, t + dir * h0, y1, n, res.stats, Options.Stats, "ode113");
 
 		double d2 = 0.0;
 		for (size_t i = 0; i < n; ++i)
@@ -198,10 +170,7 @@ ODE_Res ode113(const ODE_Func& F, const std::vector<double>& tspan, const std::v
 		h = std::min({ 100.0 * h0, h1, std::abs(tf - t0) });
 	}
 
-	h = dir * std::abs(h);
-
-	double h_max = (Options.Max_Step > 0.0) ? Options.Max_Step : std::abs(tf - t0) / 10;
-	h_max = std::abs(h_max);
+	h = dir * std::min(std::abs(h), h_max > 0.0 ? h_max : std::abs(h));
 
 	const double eps = std::numeric_limits<double>::epsilon();
 	const double h_min = 16.0 * eps * std::max({ std::abs(t0), std::abs(tf), 1.0 });
@@ -217,11 +186,10 @@ ODE_Res ode113(const ODE_Func& F, const std::vector<double>& tspan, const std::v
 	int order = 1;
 	size_t tspan_idx = 1;
 	size_t iter = 0;
-	bool done = false;
 
 	std::vector<double> y_ab(n), y_base(n), y_work(n), y_prev_work(n), e_vec(n);
 
-	while (!done)
+	while ((dir > 0.0 && t < tf) || (dir < 0.0 && t > tf))
 	{
 		if (++iter > max_iter)
 		{
@@ -231,7 +199,6 @@ ODE_Res ode113(const ODE_Func& F, const std::vector<double>& tspan, const std::v
 		if ((dir > 0.0 && t + h > tf) || (dir < 0.0 && t + h < tf))
 		{
 			h = tf - t;
-			done = true;
 		}
 
 		if (std::abs(h) < h_min)
@@ -302,11 +269,7 @@ ODE_Res ode113(const ODE_Func& F, const std::vector<double>& tspan, const std::v
 
 		for (int it = 0; it < max_corrector_iters; ++it)
 		{
-			std::vector<double> f_m = F(t + h, y_work);
-			if (Options.Stats)
-			{
-				res.stats.nfevals++;
-			}
+			std::vector<double> f_m = ode_detail::eval_rhs(F, t + h, y_work, n, res.stats, Options.Stats, "ode113");
 
 			y_prev_work = y_work;
 			for (size_t i = 0; i < n; ++i)
@@ -355,33 +318,15 @@ ODE_Res ode113(const ODE_Func& F, const std::vector<double>& tspan, const std::v
 
 			std::vector<double> y_prev = y;
 			std::vector<double> f_prev = f_hist[0];
+			double t_prev = t;
 
 			t += h;
 			y = y_work;
-			std::vector<double> f_now = F(t, y);
-			if (Options.Stats)
-			{
-				res.stats.nfevals++;
-			}
+			std::vector<double> f_now = ode_detail::eval_rhs(F, t, y, n, res.stats, Options.Stats, "ode113");
 
-			if (!Options.NonNegative.empty())
+			if (!Options.NonNegative.empty() && ode_detail::apply_nonneg(Options.NonNegative, y))
 			{
-				std::vector<double> y_before_clamp = y;
-				for (int idx : Options.NonNegative)
-				{
-					if (idx >= 0 && idx < static_cast<int>(n) && y[idx] < 0.0)
-					{
-						y[idx] = 0.0;
-					}
-				}
-				if (y != y_before_clamp)
-				{
-					f_now = F(t, y);
-					if (Options.Stats)
-					{
-						res.stats.nfevals++;
-					}
-				}
+				f_now = ode_detail::eval_rhs(F, t, y, n, res.stats, Options.Stats, "ode113");
 			}
 
 			f_hist.push_front(f_now);
@@ -392,100 +337,21 @@ ODE_Res ode113(const ODE_Func& F, const std::vector<double>& tspan, const std::v
 				t_hist.pop_back();
 			}
 
-			if (return_specific_points)
-			{
-				while (tspan_idx < tspan.size() && ((dir > 0.0 && tspan[tspan_idx] <= t) || (dir < 0.0 && tspan[tspan_idx] >= t)))
-				{
-					double s = (tspan[tspan_idx] - (t - h)) / h;
-					s = std::clamp(s, 0.0, 1.0);
-					res.Time.push_back(tspan[tspan_idx]);
-					res.Result.push_back(hermite_interp(s, h, y_prev, f_prev, y, f_now));
-					++tspan_idx;
-				}
-			}
-			else
-			{
-				if (Options.Refine > 1)
-				{
-					for (int j = 1; j < Options.Refine; ++j)
-					{
-						double s = static_cast<double>(j) / static_cast<double>(Options.Refine);
-						res.Time.push_back(t - h + s * h);
-						res.Result.push_back(hermite_interp(s, h, y_prev, f_prev, y, f_now));
-					}
-				}
+			auto dense_fn = [&](double s) {
+				return hermite_interp(s, h, y_prev, f_prev, y, f_now);
+			};
 
-				res.Time.push_back(t);
-				res.Result.push_back(y);
-			}
-
+			std::optional<ode_detail::TerminalHit<double>> terminal;
 			if (Options.Events)
 			{
-				auto ev_prev = (*Options.Events)(t - h, y_prev);
-				auto ev_next = (*Options.Events)(t, y);
+				terminal = ode_detail::process_events(*Options.Events, t_prev, y_prev, t, y, dense_fn, Options.NonNegative, res, 30, "ode113");
+			}
 
-				for (size_t ev_idx = 0; ev_idx < ev_prev.value.size(); ++ev_idx)
-				{
-					double v0 = ev_prev.value[ev_idx];
-					double v1 = ev_next.value[ev_idx];
+			ode_detail::emit_step_output(t_prev, t, y, dir, return_specific_points, tspan, tspan_idx, Options.Refine, Options.NonNegative, dense_fn, terminal, res);
 
-					bool crossed = false;
-					if (v0 * v1 < 0.0)
-					{
-						int direction = (ev_idx < ev_prev.direction.size()) ? ev_prev.direction[ev_idx] : 0;
-						if (direction == 0)
-						{
-							crossed = true;
-						}
-						else if (direction > 0 && v1 > v0)
-						{
-							crossed = true;
-						}
-						else if (direction < 0 && v1 < v0)
-						{
-							crossed = true;
-						}
-					}
-
-					if (crossed)
-					{
-						double s_lo = 0.0, s_hi = 1.0;
-						double v_lo = v0, v_hi = v1;
-
-						for (int b = 0; b < 30; ++b)
-						{
-							double s_mid = 0.5 * (s_lo + s_hi);
-							auto y_mid = hermite_interp(s_mid, h, y_prev, f_prev, y, f_now);
-							auto ev_mid = (*Options.Events)(t - h + s_mid * h, y_mid);
-							double v_mid = ev_mid.value[ev_idx];
-
-							if (v_lo * v_mid <= 0.0)
-							{
-								s_hi = s_mid;
-								v_hi = v_mid;
-							}
-							else
-							{
-								s_lo = s_mid;
-								v_lo = v_mid;
-							}
-						}
-
-						double s_ev = 0.5 * (s_lo + s_hi);
-						auto y_ev = hermite_interp(s_ev, h, y_prev, f_prev, y, f_now);
-						double t_ev = t - h + s_ev * h;
-
-						res.Te.push_back(t_ev);
-						res.Ye.push_back(y_ev);
-						res.Ie.push_back(static_cast<int>(ev_idx) + 1);
-
-						bool terminal = (ev_idx < ev_prev.isterminal.size()) ? ev_prev.isterminal[ev_idx] : false;
-						if (terminal)
-						{
-							return res;
-						}
-					}
-				}
+			if (terminal)
+			{
+				return res;
 			}
 
 			if (return_specific_points && tspan_idx >= tspan.size())
